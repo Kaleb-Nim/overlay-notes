@@ -1,0 +1,91 @@
+# Requirements: Overlay Notes
+
+**Defined:** 2026-06-25
+**Core Value:** Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to the content as you scroll and reappear when you come back.
+
+## v1 Requirements
+
+Requirements for the initial release. v1 is the **annotate → anchor → persist → restore** loop on a single page, on-page only. Each maps to a roadmap phase.
+
+### Overlay
+
+- [ ] **OVL-01**: User can toggle the annotation overlay on/off for the current tab via the extension icon and a keyboard shortcut (off by default on a fresh page)
+- [ ] **OVL-02**: The overlay renders isolated from the host page's CSS/JS so neither visually breaks the other across diverse real-world sites
+
+### Modes
+
+- [ ] **MODE-01**: User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut
+- [ ] **MODE-02**: The current mode (annotate vs browse) is always visually obvious to the user
+- [ ] **MODE-03**: In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page
+
+### Sketch tools
+
+- [ ] **SKETCH-01**: User can sketch with the full Excalidraw toolset — freehand pen, shapes (rectangle/ellipse/diamond), lines, arrows, and text — in the hand-drawn aesthetic
+- [ ] **SKETCH-02**: User can edit annotations — select, move, resize, erase/delete, change stroke color and width, and undo/redo — with these shortcuts scoped to the overlay rather than the host page
+
+### Anchoring
+
+- [ ] **ANCH-01**: Drawings are anchored to the page document so they scroll with the content (a sketch beside a paragraph stays beside that paragraph)
+- [ ] **ANCH-02**: Anchoring tracks scrolling smoothly without noticeable jank or degrading the host page's performance
+
+### Persistence
+
+- [ ] **PERSIST-01**: A page's annotations are auto-saved locally (IndexedDB) as the user draws, with no explicit save action
+- [ ] **PERSIST-02**: Saved annotations are automatically restored when the user revisits the same page, keyed off a normalized URL shared by save and restore (and tracking the correct page across single-page-app navigations)
+- [ ] **PERSIST-03**: The extension shows a badge/indicator when the current page has saved notes, so restored notes are discoverable
+- [ ] **PERSIST-04**: User can clear all annotations for the current page, with a confirmation step to prevent accidental loss
+- [ ] **PERSIST-05**: Notes are stored in the extension's own storage (not the host page's), so clearing a website's data does not delete the user's notes
+- [ ] **PERSIST-06**: The persistence data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite
+
+## v2 Requirements
+
+Deferred to a future release. Tracked but not in the current roadmap.
+
+### Review & Output
+
+- **DASH-01**: Cross-page dashboard listing all annotated pages, with click-to-jump-back
+- **EXPORT-01**: Export a page's notes as PNG / SVG / `.excalidraw`
+- **SEARCH-01**: Search across notes by text content
+
+### Robustness & Reach
+
+- **ANCHOR-V2-01**: DOM-element / fuzzy text anchoring that survives page reflow (Hypothesis-style)
+- **SCOPE-01**: Per-domain (vs per-URL) note scope option
+- **RESTORE-01**: Auto-render saved notes in browse mode on load (show without arming annotate)
+- **SYNC-01**: Cloud sync / multi-device (built on the v1 sync-ready schema)
+- **HIGHLIGHT-01**: Text-highlight annotation mode
+- **PDF-01**: PDF annotation (Chrome viewer / arXiv)
+- **BROWSER-01**: Firefox / Safari support
+
+## Out of Scope
+
+Explicitly excluded. Documented to prevent scope creep.
+
+| Feature | Reason |
+|---------|--------|
+| Screenshot capture-and-markup as the primary mode | A different product (markup of a frozen image); kills the scroll-anchoring value and confuses the data model |
+| Fixed-viewport overlay (notes float, don't scroll with content) | Directly contradicts the Core Value; document-coordinate anchoring is required from day one |
+| Hypothesis-grade fuzzy DOM anchoring in v1 | Massive complexity (Hypothesis still orphans 27%+); would block v1 shipping — ship document-coordinate pinning, upgrade in v2 |
+| Accounts / login / backend server in v1 | Biggest scope multiplier; contradicts local-first. v1 is IndexedDB-only with a sync-ready schema |
+| Collaboration / shared annotations | Single-user tool; requires backend, identity, and conflict resolution |
+| Text-highlight mode in v1 | A separate text-range anchoring system that doubles the surface area; sketch-first for v1 |
+| "Always on" overlay auto-capturing input on every page | Breaks normal browsing; overlay is off by default and explicitly summoned |
+| Non-Excalidraw gimmick tools (emoji, stamps, blur, spray-brush) | Bloat that dilutes the focused Excalidraw aesthetic |
+| Multi-browser (Firefox/Safari) in v1 | Per-engine MV3 / content-script QA cost; Chrome/Chromium first |
+
+## Traceability
+
+Which phases cover which requirements. Populated during roadmap creation.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| _(populated by roadmapper)_ | — | Pending |
+
+**Coverage:**
+- v1 requirements: 14 total
+- Mapped to phases: 0 (pending roadmap)
+- Unmapped: 14 ⚠️
+
+---
+*Requirements defined: 2026-06-25*
+*Last updated: 2026-06-25 after initial definition*
