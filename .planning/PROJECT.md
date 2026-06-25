@@ -14,14 +14,13 @@ Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to t
 
 <!-- Shipped and confirmed valuable. -->
 
-(None yet — ship to validate)
+- [x] Transparent overlay canvas can be toggled on over any website via the extension — *Validated in Phase 1 (OVL-01, OVL-02): off by default, toggled via toolbar icon + Ctrl/Cmd+Shift+Y; proven isolated on permissive + strict-CSP GitHub, online + offline (chrome-extension:// iframe, NOT Shadow DOM — RESEARCH A3 settled).*
+- [x] Excalidraw-style sketch tools: freehand pen, shapes, arrows, and text, with the hand-drawn aesthetic — *Validated in Phase 1 (SKETCH-01, SKETCH-02): full default Excalidraw 0.18.1 toolset mounted in the overlay iframe with self-hosted fonts; keyboard shortcuts scoped to the overlay.*
 
 ### Active
 
 <!-- Current scope. Building toward these. All are hypotheses until shipped and validated. -->
 
-- [ ] Transparent overlay canvas can be toggled on over any website via the extension
-- [ ] Excalidraw-style sketch tools: freehand pen, shapes, arrows, and text, with the hand-drawn aesthetic
 - [ ] A mode toggle (toolbar + keyboard shortcut) switches between **annotate mode** (overlay captures pen/clicks) and **browse mode** (overlay is click-through so the underlying page stays fully usable while notes show on top)
 - [ ] Drawings are pinned to the page document, so they scroll with the content (a sketch next to a paragraph stays beside that paragraph)
 - [ ] Notes are saved automatically per page, locally (IndexedDB), with no account or backend
@@ -63,7 +62,7 @@ Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to t
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Reuse the Excalidraw engine (`@excalidraw/excalidraw`) instead of building a custom canvas | Fastest route to the exact Excalidraw toolset + hand-drawn aesthetic the author asked to "clone" | — Pending (research to confirm content-script embedding is viable) |
+| Reuse the Excalidraw engine (`@excalidraw/excalidraw`) instead of building a custom canvas | Fastest route to the exact Excalidraw toolset + hand-drawn aesthetic the author asked to "clone" | ✓ Validated in Phase 1 — Excalidraw 0.18.1 mounts in a transparent `chrome-extension://` iframe (NOT Shadow DOM); proven on permissive + strict-CSP GitHub, online + offline |
 | Anchor drawings to the page document so they scroll with content | Core study value — annotations must stay next to the thing they annotate | — Pending |
 | Mode toggle: annotate (capture input) vs browse (click-through) | Keep the underlying page fully usable while notes remain visible | — Pending |
 | Local-first persistence in IndexedDB, keyed by normalized URL | No backend needed, works offline, reliable page matching, leaves room for future sync | — Pending |
@@ -88,4 +87,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-06-25 after initialization*
+*Last updated: 2026-06-25 — Phase 1 (Excalidraw Overlay Foundation) complete; overlay-toggle + sketch-tools requirements validated.*
