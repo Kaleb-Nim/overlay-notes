@@ -13,7 +13,7 @@ Overlay Notes ships as a Chrome MV3 extension that overlays a transparent Excali
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off
+- [x] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off (completed 2026-06-25)
 - [ ] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes
 - [ ] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch
 - [ ] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop
@@ -43,7 +43,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 01-03-PLAN.md — Cross-site / strict-CSP (GitHub) / offline / z-index / shortcut-scoping validation pass (de-risk spike gate)
+- [x] 01-03-PLAN.md — Cross-site / strict-CSP (GitHub) / offline / z-index / shortcut-scoping validation pass (de-risk spike gate)
 
 **UI hint**: yes
 
@@ -98,7 +98,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Excalidraw Overlay Foundation | 2/3 | In Progress|  |
+| 1. Excalidraw Overlay Foundation | 3/3 | Complete   | 2026-06-25 |
 | 2. Persistence Layer | 0/TBD | Not started | - |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
