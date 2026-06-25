@@ -39,7 +39,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 01-02-PLAN.md — Mount Excalidraw in the iframe with the full toolset + self-hosted fonts + EXCALIDRAW_ASSET_PATH + shortcut scoping
+- [x] 01-02-PLAN.md — Mount Excalidraw in the iframe with the full toolset + self-hosted fonts + EXCALIDRAW_ASSET_PATH + shortcut scoping
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -98,7 +98,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Excalidraw Overlay Foundation | 1/3 | In Progress|  |
+| 1. Excalidraw Overlay Foundation | 2/3 | In Progress|  |
 | 2. Persistence Layer | 0/TBD | Not started | - |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
