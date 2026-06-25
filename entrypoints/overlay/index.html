@@ -11,29 +11,17 @@
         padding: 0;
         background: transparent;
       }
+      /* Excalidraw fills the iframe; the iframe itself is full-page fixed +
+         transparent (styled in content.ts), so the host page shows through. */
+      #root {
+        position: fixed;
+        inset: 0;
+      }
     </style>
   </head>
   <body>
-    <!--
-      Phase 1 placeholder. The Excalidraw React app (main.tsx + createRoot) mounts
-      into #root in plan 02. For this plan #root carries a visible marker so the
-      iframe injection is verifiable: when the overlay toggles on, "OVERLAY-PLACEHOLDER"
-      is visible (top-left) through the transparent full-page iframe; toggling off
-      removes the whole iframe. No <script> tag yet — this plan builds standalone.
-    -->
-    <div
-      id="root"
-      style="
-        position: fixed;
-        inset: 0;
-        font-family: system-ui, sans-serif;
-        font-size: 14px;
-        color: #111;
-        padding: 8px;
-        box-sizing: border-box;
-      "
-    >
-      OVERLAY-PLACEHOLDER
-    </div>
+    <!-- The Excalidraw React app mounts into #root via main.tsx (createRoot). -->
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
   </body>
 </html>
