@@ -28,7 +28,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. With the overlay on, user can sketch using the full Excalidraw toolset — freehand pen, rectangle/ellipse/diamond, lines, arrows, and text — in the hand-drawn aesthetic.
   3. User can select, move, resize, erase/delete, change stroke color and width, and undo/redo, with these shortcuts scoped to the overlay rather than the host page.
   4. The overlay renders correctly (menus, color picker, context menu, fonts) on both a permissive blog and a strict-CSP site (e.g. GitHub), online and offline, without the host page's CSS/JS breaking it or vice versa.
-**Plans**: TBD
+**Plans**: 3 plans
+Plans:
+- [ ] 01-01-PLAN.md — WXT scaffold + manifest (action/commands/WAR) + background toggle relay + content-script createIframeUi transparent overlay
+- [ ] 01-02-PLAN.md — Mount Excalidraw in the iframe with the full toolset + self-hosted fonts + EXCALIDRAW_ASSET_PATH + shortcut scoping
+- [ ] 01-03-PLAN.md — Cross-site / strict-CSP (GitHub) / offline / z-index / shortcut-scoping validation pass (de-risk spike gate)
 **UI hint**: yes
 
 ### Phase 2: Persistence Layer
@@ -73,7 +77,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Excalidraw Overlay Foundation | 0/TBD | Not started | - |
+| 1. Excalidraw Overlay Foundation | 0/3 | Not started | - |
 | 2. Persistence Layer | 0/TBD | Not started | - |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
