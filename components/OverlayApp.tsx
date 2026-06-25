@@ -83,6 +83,27 @@ export function OverlayApp() {
   // no-op onChange calls so we don't thrash IndexedDB (RESEARCH Pattern 1).
   const lastHashRef = useRef<number>(0);
 
+  // Re-key epoch + in-flight guard (CR-01). `rekeyEpochRef` is a monotonically
+  // increasing token bumped on every URL_PUSH that actually changes the key.
+  // `isRestoringRef` is true from the moment a re-key is accepted until the new
+  // key's scene has actually been painted (updateScene done, or the empty-scene
+  // reset for a brand-new key). While it is true, `onChange`-driven autosave
+  // arming is SUPPRESSED.
+  //
+  // Why this is required: previously `currentKeyRef` flipped to `nextKey`
+  // synchronously, but `handleKeyChange` then `await`ed `db.notes.get(nextKey)`
+  // before repainting. During that await the canvas still showed the OLD page's
+  // scene while the key was already the NEW one, so any onChange (a user stroke,
+  // or Excalidraw's trailing change from the still-rendered old scene) armed a
+  // save carrying page A's elements under page B's key → cross-page corruption.
+  // The guard makes the key flip atomic-with-the-repaint from the save path's
+  // point of view: no save may be armed under nextKey until nextKey's scene is
+  // on the canvas. The epoch lets a stale in-flight restore detect it was
+  // superseded by a newer re-key (compare on completion) and bail without
+  // clobbering the newer key's scene or its change gate.
+  const rekeyEpochRef = useRef(0);
+  const isRestoringRef = useRef(false);
+
   // Write the current pending scene for `key` to IndexedDB now, clearing the
   // debounce. No-op when there is no key or no pending scene.
   function writePendingSave(key: string | null) {
@@ -98,24 +119,40 @@ export function OverlayApp() {
       pending.appState,
       pending.files,
     );
-    const record: NoteRecord = {
-      normalizedUrl: key,
-      schemaVersion: 1,
-      scene,
-      elementCount: pending.elements.length,
-      // createdAt is preserved on update via Dexie's put-then-modify is overkill
-      // here; we set both and let a later sync layer reconcile. updatedAt is the
-      // authoritative recency field (indexed). A future read-modify-write could
-      // keep the original createdAt; for v1 the put overwrites with `now`.
-      createdAt: now,
-      updatedAt: now,
-    };
-    void db.notes.put(record);
+    // CR-02: preserve the original `createdAt`. A naive `put` rewrites the whole
+    // record, so setting `createdAt: now` unconditionally would make
+    // `createdAt === updatedAt` forever after the first autosave — violating the
+    // field's documented "first created" meaning (lib/db.ts) and the PERSIST-06
+    // sync-ready invariant. Read-modify-write inside a Dexie 'rw' transaction so
+    // the read + write are atomic against concurrent writes: keep the existing
+    // record's `createdAt` on update, only stamp `createdAt = now` on a brand-new
+    // record. `updatedAt` is always `now`. The hash-gate already bounds write
+    // frequency, so the extra read is cheap.
+    void db.transaction('rw', db.notes, async () => {
+      const existing = await db.notes.get(key);
+      const record: NoteRecord = {
+        normalizedUrl: key,
+        schemaVersion: 1,
+        scene,
+        elementCount: pending.elements.length,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      await db.notes.put(record);
+    });
   }
 
   // Autosave pipeline (RESEARCH Pattern 1): hash-gate, then (re)arm a trailing
   // debounce that snapshots the scene and writes it for the CURRENT key.
   const onChange: OnChange = (elements, appState, files) => {
+    // CR-01: while a re-key restore is in flight, `currentKeyRef` already points
+    // at the NEW key but the canvas may still be showing the OLD page's scene
+    // (the new scene has not been painted yet). Suppress autosave arming in that
+    // window so we never persist page A's elements under page B's key. The
+    // `handleKeyChange` path resets `lastHashRef` and re-paints; once it clears
+    // `isRestoringRef`, normal autosave resumes against the now-correct scene.
+    if (isRestoringRef.current) return;
+
     const hash = hashElementsVersion(elements);
     if (hash === lastHashRef.current) return; // pointer move / no structural change
     lastHashRef.current = hash;
@@ -126,7 +163,7 @@ export function OverlayApp() {
     saveTimerRef.current = setTimeout(() => {
       writePendingSave(keyAtArm);
     }, AUTOSAVE_DEBOUNCE_MS);
-  }
+  };
 
   // Re-key orchestration: flush the OLD key's pending save first so the user's
   // last strokes are not lost (Pitfall 3), then load the NEW key's record and
@@ -134,61 +171,109 @@ export function OverlayApp() {
   // on the undo stack (Pitfall 4). Also covers the 02-02 first-mount race: if
   // the very first URL_PUSH arrives after Excalidraw's initialData has already
   // resolved (with no key), this path repaints with the restored record.
-  async function handleKeyChange(previousKey: string | null, nextKey: string) {
-    writePendingSave(previousKey);
-
+  //
+  // CR-01: `epoch` is the re-key token captured by the caller at the instant
+  // this re-key was accepted. `isRestoringRef` stays true for the whole
+  // operation (set by the caller, cleared here) so onChange-driven saves are
+  // suppressed until the new key's scene is actually on the canvas. The async
+  // `db.notes.get` await is the dangerous window; after it resolves we re-check
+  // the epoch and bail if a NEWER re-key has superseded this one, so a slow
+  // stale restore can never clobber the newer key's scene or change gate.
+  async function handleKeyChange(
+    epoch: number,
+    _previousKey: string | null,
+    nextKey: string,
+  ) {
+    // The OLD key's pending save is already flushed by the onMessage caller
+    // (before the key flip), so no flush is needed here.
     const api = apiRef.current;
-    if (!api) return; // not yet mounted; initialData will pick up currentKeyRef
+    if (!api) {
+      // Not yet mounted; initialData will pick up currentKeyRef. Nothing will be
+      // painted by this path, so end the restore window now (guarded by epoch so
+      // we don't clear a newer re-key's in-flight flag).
+      if (epoch === rekeyEpochRef.current) isRestoringRef.current = false;
+      return;
+    }
 
-    const rec = await db.notes.get(nextKey);
-    const scene = rec
-      ? sceneToInitialData(rec.scene)
-      : {
-          elements: [],
-          appState: { viewBackgroundColor: 'transparent' },
-        };
+    try {
+      const rec = await db.notes.get(nextKey);
+      // Superseded by a newer re-key while we awaited the DB read — abandon this
+      // stale restore. The newer re-key owns `isRestoringRef` and the repaint.
+      if (epoch !== rekeyEpochRef.current) return;
+      const scene = rec
+        ? sceneToInitialData(rec.scene)
+        : {
+            elements: [],
+            appState: { viewBackgroundColor: 'transparent' },
+          };
 
-    // Reset the change gate so the programmatic repaint isn't mistaken for a
-    // user edit and immediately re-saved.
-    lastHashRef.current = hashElementsVersion(scene.elements);
-    // `restore`'s partial appState is the documented input to updateScene, but
-    // Excalidraw's SceneData widens `appState` to a full Pick<AppState> — cast
-    // at this boundary (the values are the canonical restore output).
-    api.updateScene({
-      elements: scene.elements,
-      appState: scene.appState as UpdateSceneData['appState'],
-      captureUpdate: CaptureUpdateAction.NEVER,
-    });
+      // Reset the change gate so the programmatic repaint isn't mistaken for a
+      // user edit and immediately re-saved.
+      lastHashRef.current = hashElementsVersion(scene.elements);
+      // `restore`'s partial appState is the documented input to updateScene, but
+      // Excalidraw's SceneData widens `appState` to a full Pick<AppState> — cast
+      // at this boundary (the values are the canonical restore output).
+      api.updateScene({
+        elements: scene.elements,
+        appState: scene.appState as UpdateSceneData['appState'],
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+    } finally {
+      // Only the CURRENT (not superseded) re-key may reopen the save path: a
+      // stale restore that returned early above left `isRestoringRef` owned by
+      // the newer re-key, so guard on the epoch before clearing.
+      if (epoch === rekeyEpochRef.current) isRestoringRef.current = false;
+    }
   }
 
-  // Receive + validate URL_PUSH from the content script. The origin contract:
-  // the SEND side (entrypoints/content.ts) pins `targetOrigin` to the extension
-  // origin (browser.runtime.getURL('/')), which matches THIS iframe's document
-  // origin (overlay.html is a chrome-extension:// WAR) — so Chromium delivers the
-  // message to this iframe and nowhere else (T-02-02I, the real delivery guard).
+  // Receive + validate URL_PUSH from the content script. The REAL origin
+  // contract (WR-01 — keep this in sync with entrypoints/content.ts):
+  //
+  // The SEND side (entrypoints/content.ts) posts with `targetOrigin: '*'`, NOT
+  // the extension origin. Chromium DROPS a pinned extension-origin (or
+  // host-origin) targetOrigin for this cross-process, out-of-process extension
+  // iframe — empirically verified via persist-validate.cjs — so '*' is the only
+  // value that is reliably delivered. There is therefore NO targetOrigin
+  // delivery guard ("delivered to this iframe and nowhere else" is NOT true).
+  //
+  // The actual controls are:
+  //   1. `event.source !== window.parent` rejects any URL_PUSH that did not come
+  //      from the parent (host) frame that injected this iframe (WR-02 — mirrors
+  //      the content script's READY `event.source` guard, removing sibling-frame
+  //      / unexpected-source forgery from the surface).
+  //   2. `isUrlPush` message-SHAPE validation is the payload trust boundary.
   //
   // We deliberately do NOT gate on `event.origin`: `MessageEvent.origin` is the
   // SENDER's origin, and the content script runs in the HOST page's JS world, so
   // every URL_PUSH it sends is stamped with the host page origin (e.g.
   // https://example.com), never the extension origin. An `event.origin === extension
   // origin` check could therefore never accept a real push — that was the bug that
-  // kept currentKeyRef null and disarmed persistence. Shape validation via
-  // `isUrlPush` is now the sole guard.
+  // kept currentKeyRef null and disarmed persistence.
   //
-  // Accepted trade-off (matches the already-accepted T-02-02T posture): a
-  // same-origin host-page script could post a forged URL_PUSH, but its only effect
-  // is to re-key THIS page's own canvas — no cross-page access and no data
-  // exfiltration, since the iframe only ever reads/writes the record for the key
-  // it is handed.
+  // Accepted residual (matches the already-accepted T-02-02 posture): a
+  // same-origin host-page script that can reach this iframe could post a forged
+  // URL_PUSH, but its only effect is to re-key THIS page's own canvas — no
+  // cross-page access and no data exfiltration, since the iframe only ever
+  // reads/writes the record for the key it is handed.
   useEffect(() => {
     function onMessage(event: MessageEvent) {
+      // WR-02: only honor a URL_PUSH from the parent (host) frame that injected
+      // this iframe, mirroring the content script's READY `event.source` guard.
+      if (event.source !== window.parent) return;
       if (!isUrlPush(event.data)) return;
 
       const nextKey = event.data.normalizedUrl;
       if (nextKey === currentKeyRef.current) return;
       const previousKey = currentKeyRef.current;
+      // CR-01: flush the OLD key's pending save BEFORE flipping the key, then
+      // open the restore window (bump the epoch + mark restoring) so no save can
+      // be armed under `nextKey` until its scene is actually painted by
+      // handleKeyChange. The epoch supersedes any older in-flight restore.
+      writePendingSave(previousKey);
+      const epoch = ++rekeyEpochRef.current;
+      isRestoringRef.current = true;
       currentKeyRef.current = nextKey;
-      void handleKeyChange(previousKey, nextKey);
+      void handleKeyChange(epoch, previousKey, nextKey);
     }
 
     window.addEventListener('message', onMessage);
