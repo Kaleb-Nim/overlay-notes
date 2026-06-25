@@ -17,9 +17,31 @@ findings:
   info: 4
   total: 12
 status: issues_found
+resolved:
+  - CR-01
+  - CR-02
+  - WR-01
+  - WR-02
+resolved_in: 4bd35e1
+open_after_resolution: 6
 ---
 
 # Phase 2: Code Review Report
+
+> **Resolution (2026-06-25, commit `4bd35e1`):** Both Criticals and two related Warnings
+> were fixed during phase execution and re-verified green against the live `persist-validate.cjs`
+> harness (all four assertions PASS):
+> - **CR-01** — re-key save race closed via a re-key epoch + `isRestoringRef` guard
+>   (flush old key before flip; suppress autosave arming during the async restore; epoch-check
+>   so a stale restore can't clobber a newer key).
+> - **CR-02** — `createdAt` now preserved via a read-modify-write Dexie `'rw'` transaction.
+> - **WR-01** — corrected the stale `targetOrigin` comment to describe the real `'*'` send +
+>   shape-validation receiver contract (accepted T-02-02 posture).
+> - **WR-02** — `URL_PUSH` listener now gated on `event.source !== window.parent`.
+>
+> **Open for user triage (6):** WR-03 (fire-and-forget unmount flush can lose last strokes),
+> WR-04 (empty-string key accepted), WR-05 (`normalizeUrl` can throw out of monkeypatched
+> `pushState`), WR-06 (history-patch teardown can clobber a third-party patch), plus the 4 Info items.
 
 **Reviewed:** 2026-06-25
 **Depth:** standard
