@@ -59,7 +59,22 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Notes live in the extension's own IndexedDB (visible under the chrome-extension origin in DevTools), so clearing a website's site data does not delete them, and they survive service-worker termination.
   4. The stored data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite.
 
-**Plans**: TBD
+**Plans**: 4 plans
+Plans:
+**Wave 1**
+
+- [ ] 02-01-PLAN.md — Foundation: install Dexie + sync-ready Dexie store (lib/db.ts), single-source URL normalizer (lib/normalizeUrl.ts), serialize/restore wrappers (lib/serialize.ts), and the URL_PUSH message triad
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 02-02-PLAN.md — Content script: normalize the host URL + detect SPA navigation (no webNavigation perm) + send URL_PUSH to the iframe
+- [ ] 02-03-PLAN.md — Iframe-owned DB: validated URL_PUSH receiver + onChange autosave (hash-gated debounce → db.notes.put) + initialData/updateScene restore
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 02-04-PLAN.md — End-to-end validation via chrome-extension-dev skill: save→restore, extension-origin DB (host-clear + SW-restart survival), SPA re-key
+
+**UI hint**: no
 
 ### Phase 3: Anchoring & Mode Toggle
 
@@ -99,6 +114,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
-| 2. Persistence Layer | 0/TBD | Not started | - |
+| 2. Persistence Layer | 0/4 | Not started | - |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
