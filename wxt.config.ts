@@ -25,9 +25,14 @@ export default defineConfig({
     // runs in the extension's security context (immune to host CSP). The
     // dynamic-URL flag stays off (default) so the origin is stable and
     // runtime.getURL('/') asset paths stay valid (Pitfall 2 / T-01-04).
-    // Font globs are added in plan 02 when Excalidraw assets arrive.
+    // Self-hosted Excalidraw fonts (public/fonts/<Family>/*.woff2) are exposed so
+    // EXCALIDRAW_ASSET_PATH = runtime.getURL('/') resolves ${path}fonts/... from
+    // chrome-extension://<id>/ — no CDN fetch, offline + strict-CSP safe (T-02-01).
     web_accessible_resources: [
-      { resources: ['overlay.html'], matches: ['<all_urls>'] },
+      {
+        resources: ['overlay.html', 'fonts/*', '*.woff2'],
+        matches: ['<all_urls>'],
+      },
     ],
   },
 });

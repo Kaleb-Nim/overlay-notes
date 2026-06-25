@@ -9,9 +9,11 @@
     "build": "wxt build",
     "zip": "wxt zip",
     "compile": "tsc --noEmit",
-    "postinstall": "wxt prepare"
+    "copy-fonts": "mkdir -p public/fonts && cp -R node_modules/@excalidraw/excalidraw/dist/prod/fonts/. public/fonts/",
+    "postinstall": "wxt prepare && bun run copy-fonts"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

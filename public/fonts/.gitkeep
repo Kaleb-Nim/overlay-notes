@@ -1,0 +1,4 @@
+# Excalidraw fonts are copied here by `bun run copy-fonts` (also runs on postinstall)
+# from node_modules/@excalidraw/excalidraw/dist/prod/fonts. The .woff2 binaries are
+# committed so a fresh checkout ships fonts even before install; the copy step keeps
+# them reproducible when the Excalidraw version changes.
