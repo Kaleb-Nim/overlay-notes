@@ -9,8 +9,8 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 ### Overlay
 
-- [ ] **OVL-01**: User can toggle the annotation overlay on/off for the current tab via the extension icon and a keyboard shortcut (off by default on a fresh page)
-- [ ] **OVL-02**: The overlay renders isolated from the host page's CSS/JS so neither visually breaks the other across diverse real-world sites
+- [x] **OVL-01**: User can toggle the annotation overlay on/off for the current tab via the extension icon and a keyboard shortcut (off by default on a fresh page)
+- [x] **OVL-02**: The overlay renders isolated from the host page's CSS/JS so neither visually breaks the other across diverse real-world sites
 
 ### Modes
 
@@ -20,8 +20,8 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 ### Sketch tools
 
-- [ ] **SKETCH-01**: User can sketch with the full Excalidraw toolset — freehand pen, shapes (rectangle/ellipse/diamond), lines, arrows, and text — in the hand-drawn aesthetic
-- [ ] **SKETCH-02**: User can edit annotations — select, move, resize, erase/delete, change stroke color and width, and undo/redo — with these shortcuts scoped to the overlay rather than the host page
+- [x] **SKETCH-01**: User can sketch with the full Excalidraw toolset — freehand pen, shapes (rectangle/ellipse/diamond), lines, arrows, and text — in the hand-drawn aesthetic
+- [x] **SKETCH-02**: User can edit annotations — select, move, resize, erase/delete, change stroke color and width, and undo/redo — with these shortcuts scoped to the overlay rather than the host page
 
 ### Anchoring
 
@@ -79,10 +79,10 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| OVL-01 | Phase 1 | Pending |
-| OVL-02 | Phase 1 | Pending |
-| SKETCH-01 | Phase 1 | Pending |
-| SKETCH-02 | Phase 1 | Pending |
+| OVL-01 | Phase 1 | Complete |
+| OVL-02 | Phase 1 | Complete |
+| SKETCH-01 | Phase 1 | Complete |
+| SKETCH-02 | Phase 1 | Complete |
 | PERSIST-01 | Phase 2 | Pending |
 | PERSIST-02 | Phase 2 | Pending |
 | PERSIST-05 | Phase 2 | Pending |
@@ -96,6 +96,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | PERSIST-04 | Phase 4 | Pending |
 
 **Coverage:**
+
 - v1 requirements: 14 total
 - Mapped to phases: 14 ✓
 - Unmapped: 0 ✓
