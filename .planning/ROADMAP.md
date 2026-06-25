@@ -67,8 +67,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 02-02-PLAN.md — Content script: normalize the host URL + detect SPA navigation (no webNavigation perm) + send URL_PUSH to the iframe
-- [ ] 02-03-PLAN.md — Iframe-owned DB: validated URL_PUSH receiver + onChange autosave (hash-gated debounce → db.notes.put) + initialData/updateScene restore
+- [x] 02-02-PLAN.md — Content script: normalize the host URL + detect SPA navigation (no webNavigation perm) + send URL_PUSH to the iframe
+- [x] 02-03-PLAN.md — Iframe-owned DB: validated URL_PUSH receiver + onChange autosave (hash-gated debounce → db.notes.put) + initialData/updateScene restore
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -114,6 +114,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
-| 2. Persistence Layer | 1/4 | In Progress|  |
+| 2. Persistence Layer | 3/4 | In Progress|  |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
