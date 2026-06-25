@@ -346,17 +346,21 @@ Not applicable — Phase 1 is **greenfield** (no existing code, no rename/refact
 | A3 | Host `frame-ancestors`/`X-Frame-Options` do not block a `chrome-extension://` WAR iframe | Summary / Isolation | Low/Medium — strongly supported by multiple sources and the extension security model, but the canonical Chrome doc page did not state it verbatim. **Plan MUST empirically verify on GitHub (strict CSP).** This is the core spike validation. |
 | A4 | `position: 'overlay'` is the right `createIframeUi` mode for a full-page fixed overlay (vs `'modal'`/`'inline'`) | Pattern 1 | Low — final sizing is forced in `onMount` regardless; if `'overlay'` misbehaves, `'modal'` is the fallback. |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Both questions were carried into Phase 1 planning and resolved in plan task actions; recorded here so the research artifact is closed before execution begins.
 
 1. **Exact font sub-path + `EXCALIDRAW_ASSET_PATH` value for 0.18.1**
    - What we know: copy `dist/prod/fonts` to a served static dir; set the global to that dir.
    - What's unclear: whether to set it to `runtime.getURL('/')` (fonts at root) vs `runtime.getURL('/fonts/')`, depending on where the package looks.
    - Recommendation: Plan a task that copies fonts, sets the path, and **verifies font requests resolve to `chrome-extension://…` 200s in the Network tab**, online and offline. Adjust copy target if 404.
+   - **RESOLVED (plan 01-02 Task 1):** the task adds an explicit on-disk inspection step (`ls node_modules/@excalidraw/excalidraw/dist/prod/fonts`) to confirm the real sub-path at install time and adapt the copy target, plus acceptance criteria verifying `chrome-extension://…` 200s online and offline. Resolved-at-execution, not assumed.
 
 2. **Focus acquisition on mount so the first keystroke lands in the iframe**
    - What we know: iframe isolation keeps key events inside once focused.
    - What's unclear: whether to programmatically focus the iframe/canvas on mount or rely on first click.
    - Recommendation: focus the iframe in `onMount`; verify tool hotkeys + Delete + Ctrl+Z work immediately and do NOT affect the host.
+   - **RESOLVED (plan 01-02 Task 2):** the task calls `window.focus()` after the `createRoot` render so the first keystroke lands in Excalidraw; validation (plan 01-03 Task 2) confirms tool hotkeys / Delete / Ctrl+Z act inside the overlay and not the host.
 
 ## Environment Availability
 
