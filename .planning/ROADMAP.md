@@ -1,0 +1,79 @@
+# Roadmap: Overlay Notes
+
+## Overview
+
+Overlay Notes ships as a Chrome MV3 extension that overlays a transparent Excalidraw sketch canvas on any webpage. The v1 journey is the **annotate → anchor → persist → restore** loop, built in strict dependency order. We first de-risk the single biggest unknown — mounting Excalidraw correctly inside a WXT-managed iframe overlay that survives real-world host-page CSS/JS/CSP — because every later phase stands on it. Next we get persistence structurally right (service-worker-owned IndexedDB, normalized-URL keying, sync-ready schema) before a single note is saved to the wrong place. Then we build the core value: drawings pinned to document coordinates that scroll with content, plus a clear annotate/browse mode toggle. Finally we close the loop with the discoverability and management surface (badge, popup, clear-all, per-tab state) and harden against real study sites. v1 is on-page only; dashboard, export, search, DOM-element anchoring, and cloud sync are deferred to later milestones.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off
+- [ ] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes
+- [ ] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch
+- [ ] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop
+
+## Phase Details
+
+### Phase 1: Excalidraw Overlay Foundation
+**Goal**: A user can summon a transparent, full-page Excalidraw sketch canvas over any website and draw with the complete hand-drawn toolset, with the overlay and host page never visually breaking each other.
+**Depends on**: Nothing (first phase)
+**Requirements**: OVL-01, OVL-02, SKETCH-01, SKETCH-02
+**Success Criteria** (what must be TRUE):
+  1. User can toggle the overlay on and off for the current tab via the extension icon and a keyboard shortcut, and it is off by default on a fresh page.
+  2. With the overlay on, user can sketch using the full Excalidraw toolset — freehand pen, rectangle/ellipse/diamond, lines, arrows, and text — in the hand-drawn aesthetic.
+  3. User can select, move, resize, erase/delete, change stroke color and width, and undo/redo, with these shortcuts scoped to the overlay rather than the host page.
+  4. The overlay renders correctly (menus, color picker, context menu, fonts) on both a permissive blog and a strict-CSP site (e.g. GitHub), online and offline, without the host page's CSS/JS breaking it or vice versa.
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 2: Persistence Layer
+**Goal**: Notes the user draws are automatically saved to the extension's own storage and reappear when the user returns to the same page, with a data model ready for future cloud sync.
+**Depends on**: Phase 1
+**Requirements**: PERSIST-01, PERSIST-02, PERSIST-05, PERSIST-06
+**Success Criteria** (what must be TRUE):
+  1. As the user draws, annotations auto-save locally with no explicit save action.
+  2. Saved annotations are automatically restored when the user revisits the same page, matched by a normalized URL shared by save and restore, including across single-page-app navigations.
+  3. Notes live in the extension's own IndexedDB (visible under the chrome-extension origin in DevTools), so clearing a website's site data does not delete them, and they survive service-worker termination.
+  4. The stored data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite.
+**Plans**: TBD
+
+### Phase 3: Anchoring & Mode Toggle
+**Goal**: Drawings stay pinned to the page content as it scrolls, and the user can cleanly switch between annotating the page and browsing through it.
+**Depends on**: Phase 2
+**Requirements**: ANCH-01, ANCH-02, MODE-01, MODE-02, MODE-03
+**Success Criteria** (what must be TRUE):
+  1. A sketch placed next to a paragraph stays beside that paragraph as the user scrolls, resizes the window, or zooms the browser.
+  2. Scrolling with notes present stays smooth with no noticeable jank and does not degrade the host page's performance.
+  3. User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut, and the current mode is always visually obvious.
+  4. In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (e.g. Gmail, Notion).
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 4: V1 Loop Closure & Hardening
+**Goal**: The full annotate-save-close-reopen-restore loop is discoverable and manageable, and works reliably across real study sites.
+**Depends on**: Phase 3
+**Requirements**: PERSIST-03, PERSIST-04
+**Success Criteria** (what must be TRUE):
+  1. The extension icon shows a badge/indicator when the current page has saved notes, so restored notes are discoverable.
+  2. User can clear all annotations for the current page from the popup, with a confirmation step that prevents accidental loss.
+  3. The popup exposes the per-tab overlay toggle, the current mode indicator, and the clear-page action, with per-tab state that survives navigation.
+  4. The complete annotate-save-close-reopen-restore loop works on 5+ real study sites (e.g. arXiv, MDN, Wikipedia, Notion, GitHub), with the badge appearing and disappearing correctly.
+**Plans**: TBD
+**UI hint**: yes
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 → 2 → 3 → 4
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Excalidraw Overlay Foundation | 0/TBD | Not started | - |
+| 2. Persistence Layer | 0/TBD | Not started | - |
+| 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
+| 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
