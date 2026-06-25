@@ -35,7 +35,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans**: 3 plansPlans:
 **Wave 1**
 
-- [ ] 01-01-PLAN.md — WXT scaffold + manifest (action/commands/WAR) + background toggle relay + content-script createIframeUi transparent overlay
+- [x] 01-01-PLAN.md — WXT scaffold + manifest (action/commands/WAR) + background toggle relay + content-script createIframeUi transparent overlay
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -98,7 +98,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Excalidraw Overlay Foundation | 0/3 | Not started | - |
+| 1. Excalidraw Overlay Foundation | 1/3 | In Progress|  |
 | 2. Persistence Layer | 0/TBD | Not started | - |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
