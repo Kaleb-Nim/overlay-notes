@@ -19,6 +19,16 @@ import { normalizeUrl } from '@/lib/normalizeUrl';
  * pinned to the extension origin so the key is delivered only to the extension
  * iframe and never leaked to the host page (T-02-02I).
  *
+ * SPA navigation: `history.pushState`/`replaceState` change the URL but fire NO
+ * native event, so a route change inside a single-page app would otherwise leave
+ * the iframe keyed to the wrong page (notes leak between views / never restore —
+ * RESEARCH Pitfall 3). We detect these by monkeypatching `pushState`/`replaceState`
+ * and listening for `popstate`/`hashchange`, re-pushing the freshly normalized key
+ * on each change. This deliberately AVOIDS the broad navigation-observer permission
+ * (least-privilege, ASVS V1 / ADOPTED DEFAULT A5; T-02-02E). The tradeoff (a
+ * hostile page could re-patch history and suppress re-keying) is accepted for v1:
+ * impact is limited to that page's own notes failing to re-key, no cross-page leak.
+ *
  * Off by default: nothing is mounted on load. The overlay only appears after the
  * first TOGGLE_OVERLAY message (sent by the background on icon click or the
  * keyboard command), and the next TOGGLE_OVERLAY removes it.
@@ -31,6 +41,9 @@ export default defineContentScript({
     // The live overlay iframe element, captured in onMount so the URL_PUSH
     // sender can reach its contentWindow after mount. Cleared on removal.
     let currentIframe: HTMLIFrameElement | null = null;
+    // Tears down the SPA-navigation watcher; installed while the overlay is
+    // active, called on removal. Null when no overlay / watcher is installed.
+    let stopRouteWatch: (() => void) | null = null;
 
     // Compute the normalized HOST-page key and post it to the overlay iframe.
     // targetOrigin is pinned to the extension origin (browser.runtime.getURL('/'))
@@ -45,12 +58,43 @@ export default defineContentScript({
       );
     }
 
+    // Detect host-page route changes that fire no native event. Monkeypatch
+    // history.pushState/replaceState so each call runs the original then `cb`,
+    // and listen for popstate/hashchange. Returns a teardown that restores the
+    // originals and removes the listeners. NO broad navigation-observer
+    // permission needed (least-privilege; ADOPTED DEFAULT A5 / T-02-02E).
+    function onRouteChange(cb: () => void): () => void {
+      const original: Partial<Record<'pushState' | 'replaceState', History[keyof History]>> = {};
+      for (const method of ['pushState', 'replaceState'] as const) {
+        const orig = history[method];
+        original[method] = orig;
+        history[method] = function (this: History, ...args: unknown[]) {
+          const result = (orig as (...a: unknown[]) => unknown).apply(this, args);
+          cb();
+          return result;
+        } as History[typeof method];
+      }
+      window.addEventListener('popstate', cb);
+      window.addEventListener('hashchange', cb);
+
+      return () => {
+        for (const method of ['pushState', 'replaceState'] as const) {
+          const orig = original[method];
+          if (orig) history[method] = orig as History[typeof method];
+        }
+        window.removeEventListener('popstate', cb);
+        window.removeEventListener('hashchange', cb);
+      };
+    }
+
     function toggle() {
       // Already showing -> remove (off).
       if (ui) {
         ui.remove();
         ui = null;
         currentIframe = null;
+        stopRouteWatch?.();
+        stopRouteWatch = null;
         return;
       }
 
@@ -82,6 +126,12 @@ export default defineContentScript({
           // Send the initial host-page key so the iframe can load this page's
           // notes immediately after mount (PERSIST-02).
           sendUrlPush();
+
+          // While the overlay is active, re-push the freshly normalized key on
+          // every host route change (full nav, SPA pushState/replaceState,
+          // popstate, hashchange) so the iframe re-keys (flush old, load new).
+          stopRouteWatch?.();
+          stopRouteWatch = onRouteChange(sendUrlPush);
         },
       });
       ui.mount();
