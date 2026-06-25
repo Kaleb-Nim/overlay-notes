@@ -32,7 +32,8 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. User can select, move, resize, erase/delete, change stroke color and width, and undo/redo, with these shortcuts scoped to the overlay rather than the host page.
   4. The overlay renders correctly (menus, color picker, context menu, fonts) on both a permissive blog and a strict-CSP site (e.g. GitHub), online and offline, without the host page's CSS/JS breaking it or vice versa.
 
-**Plans**: 3 plansPlans:
+**Plans**: 3 plans
+
 **Wave 1**
 
 - [x] 01-01-PLAN.md — WXT scaffold + manifest (action/commands/WAR) + background toggle relay + content-script createIframeUi transparent overlay
@@ -88,7 +89,20 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut, and the current mode is always visually obvious.
   4. In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (e.g. Gmail, Notion).
 
-**Plans**: TBD
+**Plans**: 3 plans
+
+**Wave 1**
+
+- [ ] 03-01-PLAN.md — messages.ts SCROLL_SYNC + SET_MODE triads, and content-script scroll bridge (passive + rAF) + mode ownership (pointerEvents flip, SET_MODE, capture-phase Alt+Shift+E hotkey) + overlay-off listener teardown
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 03-02-PLAN.md — iframe consumer: SCROLL_SYNC → updateScene scroll-apply (captureUpdate NEVER) + re-prime after Phase-2 restore, and always-visible in-iframe annotate/browse indicator driven by SET_MODE
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 03-03-PLAN.md — chrome-extension-dev validation: anchor pin-correctness + smoothness, browse-mode click/wheel/text-selection pass-through on Gmail/Notion (settles the wheel-pass-through landmine), Alt+Shift+E no-collision, zoom-anchor at 80/100/150%
+
 **UI hint**: yes
 
 ### Phase 4: V1 Loop Closure & Hardening
@@ -115,5 +129,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
-| 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
+| 3. Anchoring & Mode Toggle | 0/3 | Planned | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
