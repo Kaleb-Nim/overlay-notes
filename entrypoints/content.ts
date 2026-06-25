@@ -1,4 +1,9 @@
-import { isToggleOverlay, URL_PUSH, type UrlPushMessage } from '@/components/messages';
+import {
+  isOverlayReady,
+  isToggleOverlay,
+  URL_PUSH,
+  type UrlPushMessage,
+} from '@/components/messages';
 import { normalizeUrl } from '@/lib/normalizeUrl';
 
 /**
@@ -16,8 +21,11 @@ import { normalizeUrl } from '@/lib/normalizeUrl';
  * location, so the content script is the only correct place to compute it. It
  * `normalizeUrl(location.href)`s the host URL and posts it to the iframe as a
  * URL_PUSH on mount and on every navigation. The `postMessage` targetOrigin is
- * pinned to the extension origin so the key is delivered only to the extension
- * iframe and never leaked to the host page (T-02-02I).
+ * '*' (a pinned extension/host origin is dropped by Chromium for this
+ * cross-process extension iframe — see sendUrlPush). Delivery is constrained by
+ * the fact that only this content script holds the iframe's contentWindow, and
+ * the receiver validates message shape; the residual same-origin-forgery surface
+ * only re-keys this page's own canvas (T-02-02, accepted).
  *
  * SPA navigation: `history.pushState`/`replaceState` change the URL but fire NO
  * native event, so a route change inside a single-page app would otherwise leave
@@ -44,17 +52,36 @@ export default defineContentScript({
     // Tears down the SPA-navigation watcher; installed while the overlay is
     // active, called on removal. Null when no overlay / watcher is installed.
     let stopRouteWatch: (() => void) | null = null;
+    // Tears down the OVERLAY_READY handshake listener; installed while the overlay
+    // is active, removed on toggle-off. Null when no overlay is mounted.
+    let stopReadyListen: (() => void) | null = null;
 
     // Compute the normalized HOST-page key and post it to the overlay iframe.
-    // targetOrigin is pinned to the extension origin (browser.runtime.getURL('/'))
-    // so the key reaches only the extension iframe, never the host page (T-02-02I).
+    //
+    // targetOrigin MUST be '*' here, NOT the extension origin. The overlay iframe
+    // is a cross-process, out-of-process extension document (overlay.html, a
+    // chrome-extension:// WAR). From this content script's frame, Chromium reports
+    // that cross-origin child's recipient origin as the HOST page origin for
+    // postMessage targetOrigin matching — NOT the iframe's real extension origin.
+    // Empirically (validated via persist-validate.cjs): pinning targetOrigin to
+    // `browser.runtime.getURL('/')` makes Chromium DROP the message with
+    // "The target origin provided ('chrome-extension://<id>') does not match the
+    // recipient window's origin ('https://<host>')", and pinning to
+    // `location.origin` is silently dropped too. Only '*' is reliably delivered.
+    //
+    // This is safe: only THIS content script holds `currentIframe.contentWindow`
+    // and posts to it, the iframe runs in the isolated extension origin, and the
+    // receiver (components/OverlayApp.tsx) validates message SHAPE via isUrlPush
+    // before trusting the key. The residual exposure — a same-origin host-page
+    // script forging a URL_PUSH — only re-keys THIS page's own canvas (no
+    // cross-page leak, no exfiltration), matching the accepted T-02-02 posture.
     function sendUrlPush() {
       const win = currentIframe?.contentWindow;
       if (!win) return;
       const normalizedUrl = normalizeUrl(location.href);
       win.postMessage(
         { type: URL_PUSH, normalizedUrl } satisfies UrlPushMessage,
-        browser.runtime.getURL('/'),
+        '*',
       );
     }
 
@@ -95,6 +122,8 @@ export default defineContentScript({
         currentIframe = null;
         stopRouteWatch?.();
         stopRouteWatch = null;
+        stopReadyListen?.();
+        stopReadyListen = null;
         return;
       }
 
@@ -123,8 +152,29 @@ export default defineContentScript({
           // is Phase 3 — do NOT build it here.
           iframe.style.pointerEvents = 'auto';
 
-          // Send the initial host-page key so the iframe can load this page's
-          // notes immediately after mount (PERSIST-02).
+          // Answer the iframe's OVERLAY_READY handshake by (re)sending the key.
+          // This deterministically closes the iframe-mount race: the onMount
+          // sendUrlPush below races the iframe's React app and is usually lost
+          // (the app's message listener isn't attached yet), so the page would
+          // stay un-keyed and never save/restore. The iframe posts OVERLAY_READY
+          // the instant its listener mounts; this listener (installed here, BEFORE
+          // the iframe document finishes loading) catches it and pushes the key
+          // when the iframe is provably listening. Installed before sendUrlPush so
+          // an early READY can never be missed.
+          stopReadyListen?.();
+          const onReady = (event: MessageEvent) => {
+            // Only honor a READY from THIS overlay iframe's window.
+            if (event.source !== currentIframe?.contentWindow) return;
+            if (!isOverlayReady(event.data)) return;
+            sendUrlPush();
+          };
+          window.addEventListener('message', onReady);
+          stopReadyListen = () =>
+            window.removeEventListener('message', onReady);
+
+          // Best-effort initial push (covers the case where the iframe was
+          // already listening before this handler ran). The handshake above is
+          // the reliable path; this is a harmless belt-and-suspenders.
           sendUrlPush();
 
           // While the overlay is active, re-push the freshly normalized key on

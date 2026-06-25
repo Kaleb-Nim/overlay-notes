@@ -6,7 +6,7 @@ import {
 } from '@excalidraw/excalidraw';
 import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
-import { isUrlPush } from '@/components/messages';
+import { isUrlPush, OVERLAY_READY } from '@/components/messages';
 
 // Derive the onChange / excalidrawAPI signatures straight from the component's
 // own props (the source of truth) instead of importing fragile internal element
@@ -161,18 +161,27 @@ export function OverlayApp() {
     });
   }
 
-  // Receive + validate URL_PUSH from the content script. V5 input-validation:
-  // gate on BOTH event.origin === the extension origin AND isUrlPush(event.data)
-  // before trusting the payload as a DB key — a forged host-page postMessage
-  // must not be able to drive save/restore (threat T-02-03S).
+  // Receive + validate URL_PUSH from the content script. The origin contract:
+  // the SEND side (entrypoints/content.ts) pins `targetOrigin` to the extension
+  // origin (browser.runtime.getURL('/')), which matches THIS iframe's document
+  // origin (overlay.html is a chrome-extension:// WAR) — so Chromium delivers the
+  // message to this iframe and nowhere else (T-02-02I, the real delivery guard).
+  //
+  // We deliberately do NOT gate on `event.origin`: `MessageEvent.origin` is the
+  // SENDER's origin, and the content script runs in the HOST page's JS world, so
+  // every URL_PUSH it sends is stamped with the host page origin (e.g.
+  // https://example.com), never the extension origin. An `event.origin === extension
+  // origin` check could therefore never accept a real push — that was the bug that
+  // kept currentKeyRef null and disarmed persistence. Shape validation via
+  // `isUrlPush` is now the sole guard.
+  //
+  // Accepted trade-off (matches the already-accepted T-02-02T posture): a
+  // same-origin host-page script could post a forged URL_PUSH, but its only effect
+  // is to re-key THIS page's own canvas — no cross-page access and no data
+  // exfiltration, since the iframe only ever reads/writes the record for the key
+  // it is handed.
   useEffect(() => {
-    // getURL('/') yields "chrome-extension://<id>/"; MessageEvent.origin carries
-    // no trailing slash ("chrome-extension://<id>"), so compare against the
-    // trimmed form.
-    const extensionOrigin = browser.runtime.getURL('/').replace(/\/$/, '');
-
     function onMessage(event: MessageEvent) {
-      if (event.origin !== extensionOrigin) return;
       if (!isUrlPush(event.data)) return;
 
       const nextKey = event.data.normalizedUrl;
@@ -183,6 +192,16 @@ export function OverlayApp() {
     }
 
     window.addEventListener('message', onMessage);
+
+    // Handshake: tell the content script we are now listening so it (re)sends the
+    // page key. The content script's single onMount URL_PUSH races this React
+    // mount and is normally lost (this listener attaches after it fires), which
+    // would leave the page un-keyed forever. Posting OVERLAY_READY to the parent
+    // closes that race deterministically — the content script answers with the
+    // current key. targetOrigin '*' mirrors the inbound contract (the parent is
+    // the host page frame; only it injected this iframe and only it answers).
+    window.parent?.postMessage({ type: OVERLAY_READY }, '*');
+
     return () => {
       window.removeEventListener('message', onMessage);
       // Flush any pending save on unmount so the last strokes survive the
