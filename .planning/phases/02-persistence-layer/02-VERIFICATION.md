@@ -1,13 +1,15 @@
 ---
 phase: 02-persistence-layer
 verified: 2026-06-25T00:00:00Z
-status: human_needed
+status: passed
 score: 4/4
 overrides_applied: 0
 human_verification:
+
   - test: "Draw on the overlay, reload the page, toggle the overlay back on, and confirm the sketch reappears"
     expected: "The drawn elements are visible on the canvas after reload — on-canvas repaint confirmed visually"
     why_human: "The Playwright harness validates the persisted IndexedDB record survives reload (record-level proof). It does not independently verify the live canvas repainted those elements. The harness reads element counts from the stored record both before and after reload (same DB read), so it cannot distinguish 'record exists and was painted' from 'record exists but initialData/updateScene silently failed to repaint.' Visual confirmation closes this gap (IN-01 from the code review)."
+
   - test: "In Chrome DevTools → Application → IndexedDB, confirm the 'overlay-notes' database appears under the chrome-extension://<id> origin — NOT under the site's origin"
     expected: "'overlay-notes' is listed under the extension origin, absent from the host site's storage tree"
     why_human: "Confirms the DevTools-visible storage path matches the architectural intent (PERSIST-05). The harness proves cross-origin isolation programmatically but a developer reviewing storage in DevTools is the acceptance signal for human readability of the data model."

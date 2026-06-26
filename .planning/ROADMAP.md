@@ -114,6 +114,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
-| 2. Persistence Layer | 4/4 | Complete   | 2026-06-25 |
+| 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
 | 3. Anchoring & Mode Toggle | 0/TBD | Not started | - |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |

@@ -30,12 +30,12 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 ### Persistence
 
-- [ ] **PERSIST-01**: A page's annotations are auto-saved locally (IndexedDB) as the user draws, with no explicit save action
-- [ ] **PERSIST-02**: Saved annotations are automatically restored when the user revisits the same page, keyed off a normalized URL shared by save and restore (and tracking the correct page across single-page-app navigations)
+- [x] **PERSIST-01**: A page's annotations are auto-saved locally (IndexedDB) as the user draws, with no explicit save action
+- [x] **PERSIST-02**: Saved annotations are automatically restored when the user revisits the same page, keyed off a normalized URL shared by save and restore (and tracking the correct page across single-page-app navigations)
 - [ ] **PERSIST-03**: The extension shows a badge/indicator when the current page has saved notes, so restored notes are discoverable
 - [ ] **PERSIST-04**: User can clear all annotations for the current page, with a confirmation step to prevent accidental loss
-- [ ] **PERSIST-05**: Notes are stored in the extension's own storage (not the host page's), so clearing a website's data does not delete the user's notes
-- [ ] **PERSIST-06**: The persistence data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite
+- [x] **PERSIST-05**: Notes are stored in the extension's own storage (not the host page's), so clearing a website's data does not delete the user's notes
+- [x] **PERSIST-06**: The persistence data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite
 
 ## v2 Requirements
 
@@ -83,10 +83,10 @@ Which phases cover which requirements. Populated during roadmap creation.
 | OVL-02 | Phase 1 | Complete |
 | SKETCH-01 | Phase 1 | Complete |
 | SKETCH-02 | Phase 1 | Complete |
-| PERSIST-01 | Phase 2 | Pending |
-| PERSIST-02 | Phase 2 | Pending |
-| PERSIST-05 | Phase 2 | Pending |
-| PERSIST-06 | Phase 2 | Pending |
+| PERSIST-01 | Phase 2 | Complete |
+| PERSIST-02 | Phase 2 | Complete |
+| PERSIST-05 | Phase 2 | Complete |
+| PERSIST-06 | Phase 2 | Complete |
 | ANCH-01 | Phase 3 | Pending |
 | ANCH-02 | Phase 3 | Pending |
 | MODE-01 | Phase 3 | Pending |
