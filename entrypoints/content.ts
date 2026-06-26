@@ -1,7 +1,11 @@
 import {
   isOverlayReady,
   isToggleOverlay,
+  SCROLL_SYNC,
+  SET_MODE,
   URL_PUSH,
+  type ScrollSyncMessage,
+  type SetModeMessage,
   type UrlPushMessage,
 } from '@/components/messages';
 import { normalizeUrl } from '@/lib/normalizeUrl';
@@ -40,6 +44,18 @@ import { normalizeUrl } from '@/lib/normalizeUrl';
  * Off by default: nothing is mounted on load. The overlay only appears after the
  * first TOGGLE_OVERLAY message (sent by the background on icon click or the
  * keyboard command), and the next TOGGLE_OVERLAY removes it.
+ *
+ * Phase 3 — scroll anchoring + mode ownership (ANCH-01/02, MODE-01/03): while the
+ * overlay is on, the content script ALSO (a) streams the host scroll offset to the
+ * iframe as a rAF-coalesced SCROLL_SYNC (passive scroll/resize listeners, one tiny
+ * post per frame — this is what keeps host scroll smooth per CLAUDE.md / ANCH-02),
+ * and (b) owns the annotate/browse mode: it flips the iframe element's
+ * `pointerEvents` ('auto' = annotate captures input / 'none' = browse clicks pass
+ * through to the page), posts SET_MODE so the iframe repaints its indicator, and
+ * binds a capture-phase Alt+Shift+E hotkey to toggle the mode. Listeners belong
+ * here (not the heavy iframe) because only the content script can read host scroll
+ * and style the iframe element. All Phase-3 listeners + the pending rAF are torn
+ * down in the overlay-off branch so on/off cycles never accumulate them.
  */
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -55,6 +71,13 @@ export default defineContentScript({
     // Tears down the OVERLAY_READY handshake listener; installed while the overlay
     // is active, removed on toggle-off. Null when no overlay is mounted.
     let stopReadyListen: (() => void) | null = null;
+
+    // Phase 3 — scroll bridge coalescer handle. Holds the pending
+    // requestAnimationFrame id (0 = none scheduled). Cancelled on overlay-off.
+    let rafId = 0;
+    // Phase 3 — the active annotate/browse mode the content script OWNS.
+    // Re-initialized to 'annotate' on every overlay-on (MODE-03).
+    let mode: 'annotate' | 'browse' = 'annotate';
 
     // Compute the normalized HOST-page key and post it to the overlay iframe.
     //
@@ -83,6 +106,83 @@ export default defineContentScript({
         { type: URL_PUSH, normalizedUrl } satisfies UrlPushMessage,
         '*',
       );
+    }
+
+    // SCROLL BRIDGE (ANCH-01/02): stream the host scroll offset to the iframe as
+    // one rAF-coalesced SCROLL_SYNC per frame. `sendScroll` returns early if a
+    // frame is already scheduled (coalesce: at most one post/frame on fast
+    // scroll), else schedules a rAF that reads ONLY `window.scrollX/scrollY`
+    // (read-only — never getBoundingClientRect/offsetTop, which would force a
+    // layout reflow every frame and jank the host scroll — RESEARCH Pitfall 2).
+    // The offset is sent in raw CSS px with NO device-pixel/zoom-ratio factor
+    // applied: page zoom is already baked into CSS-px scroll offsets, so the
+    // anchor math is zoom-invariant (RESEARCH Pitfall 3).
+    //
+    // targetOrigin is '*', NOT `browser.runtime.getURL('/')` — the same WR-01
+    // contract Phase 2 established for URL_PUSH (see components/OverlayApp.tsx):
+    // Chromium DROPS a pinned extension-origin targetOrigin for this cross-process
+    // out-of-process extension iframe (empirically validated via
+    // persist-validate.cjs), so '*' is the only value reliably delivered. This is
+    // safe: only THIS content script holds `currentIframe.contentWindow`, and the
+    // iframe receiver gates on `event.source === window.parent` + the isScrollSync
+    // SHAPE guard before trusting the offset (it never gates on event.origin,
+    // which would be the host origin and reject every real post).
+    function sendScroll() {
+      if (rafId) return; // coalesce: one post per frame
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const win = currentIframe?.contentWindow;
+        if (!win) return;
+        const x = window.scrollX;
+        const y = window.scrollY;
+        win.postMessage(
+          { type: SCROLL_SYNC, x, y } satisfies ScrollSyncMessage,
+          '*',
+        );
+      });
+    }
+
+    // Named passive-listener callbacks (stable refs so the overlay-off branch can
+    // remove the exact same function objects). Both just request a scroll post.
+    function onScroll() {
+      sendScroll();
+    }
+    function onResize() {
+      sendScroll();
+    }
+
+    // MODE OWNERSHIP (MODE-01/03): assign the new mode, flip the iframe element's
+    // pointerEvents (THE click-through switch — 'auto' = annotate captures input,
+    // 'none' = browse lets clicks/selection pass through to the host while the
+    // drawings stay painted), and post SET_MODE so the iframe repaints its mode
+    // indicator. Same '*' targetOrigin / WR-01 contract as sendScroll above.
+    function setMode(next: 'annotate' | 'browse') {
+      mode = next;
+      if (currentIframe) {
+        currentIframe.style.pointerEvents = next === 'annotate' ? 'auto' : 'none';
+      }
+      const win = currentIframe?.contentWindow;
+      if (win) {
+        win.postMessage(
+          { type: SET_MODE, mode: next } satisfies SetModeMessage,
+          '*',
+        );
+      }
+    }
+
+    // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
+    // page and can stop it from also acting. Chosen combo: Alt+Shift+E (modifier-
+    // rich to avoid collisions with host shortcuts on Gmail/Notion etc). We call
+    // preventDefault + stopPropagation ONLY on that exact combo; every other key
+    // passes through untouched (RESEARCH Pitfall 4). This is the reliable
+    // browse->annotate path: when the iframe is pointerEvents:none (browse), keys
+    // land on the host document where this capture listener still fires.
+    function onModeKeydown(e: KeyboardEvent) {
+      if (e.altKey && e.shiftKey && e.code === 'KeyE') {
+        e.preventDefault();
+        e.stopPropagation();
+        setMode(mode === 'annotate' ? 'browse' : 'annotate');
+      }
     }
 
     // Detect host-page route changes that fire no native event. Monkeypatch
@@ -124,6 +224,14 @@ export default defineContentScript({
         stopRouteWatch = null;
         stopReadyListen?.();
         stopReadyListen = null;
+        // Phase 3 teardown: remove the scroll/resize/keydown listeners by their
+        // named refs and cancel any pending rAF so on/off cycles never accumulate
+        // listeners or leak a scheduled frame (PATTERNS.md listener-teardown gap).
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', onResize);
+        document.removeEventListener('keydown', onModeKeydown, true);
+        cancelAnimationFrame(rafId);
+        rafId = 0;
         return;
       }
 
@@ -147,10 +255,20 @@ export default defineContentScript({
             zIndex: '2147483647',
             colorScheme: 'normal',
           });
-          // Phase 1 is on/off visibility only: when on, the overlay always
-          // captures input. The pointerEvents 'auto'/'none' browse-mode toggle
-          // is Phase 3 — do NOT build it here.
+          // Overlay-on starts in annotate mode: the iframe captures input.
+          // Phase 3 owns transitions from here via setMode (pointerEvents flip).
           iframe.style.pointerEvents = 'auto';
+
+          // Phase 3 — scroll bridge + mode setup. Register passive scroll/resize
+          // listeners so the host scroll is never blocked (ANCH-02), bind the
+          // capture-phase mode hotkey, then prime the initial scroll offset and
+          // the initial mode indicator so the iframe paints correctly from mount.
+          mode = 'annotate';
+          window.addEventListener('scroll', onScroll, { passive: true });
+          window.addEventListener('resize', onResize, { passive: true });
+          document.addEventListener('keydown', onModeKeydown, true);
+          sendScroll();
+          setMode('annotate');
 
           // Answer the iframe's OVERLAY_READY handshake by (re)sending the key.
           // This deterministically closes the iframe-mount race: the onMount
