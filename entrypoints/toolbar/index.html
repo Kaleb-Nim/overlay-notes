@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Overlay Notes Toolbar</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        /* The toolbar iframe is a small fixed box (sized to the button); never
+           show scrollbars even if content barely overflows. */
+        overflow: hidden;
+      }
+      /* Unlike the overlay (#root fills the iframe), the toolbar #root sizes to
+         its single button — the iframe itself is a small fixed box positioned by
+         the content script (03-05), not a full-page surface. */
+      #root {
+        display: inline-block;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ToolbarApp (the single mode-toggle button) mounts into #root via main.tsx (createRoot). -->
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

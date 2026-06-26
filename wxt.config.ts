@@ -28,9 +28,14 @@ export default defineConfig({
     // Self-hosted Excalidraw fonts (public/fonts/<Family>/*.woff2) are exposed so
     // EXCALIDRAW_ASSET_PATH = runtime.getURL('/') resolves ${path}fonts/... from
     // chrome-extension://<id>/ — no CDN fetch, offline + strict-CSP safe (T-02-01).
+    // toolbar.html is the SECOND injected chrome-extension:// WAR iframe (the
+    // always-interactive mode toggle, mounted by the content script in 03-05).
+    // The WAR list is MANUAL, so a new HTML entrypoint does NOT auto-register —
+    // toolbar.html must be listed here or the injected toolbar iframe is blocked
+    // at runtime (MODE-01).
     web_accessible_resources: [
       {
-        resources: ['overlay.html', 'fonts/*', '*.woff2'],
+        resources: ['overlay.html', 'toolbar.html', 'fonts/*', '*.woff2'],
         matches: ['<all_urls>'],
       },
     ],
