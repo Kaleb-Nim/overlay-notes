@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useRef } from 'react';
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -8,9 +8,9 @@ import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
 import {
   isScrollSync,
-  isSetMode,
   isUrlPush,
   OVERLAY_READY,
+  REQUEST_MODE_TOGGLE,
 } from '@/components/messages';
 
 // Derive the onChange / excalidrawAPI signatures straight from the component's
@@ -60,35 +60,31 @@ const AUTOSAVE_DEBOUNCE_MS = 600;
  *   `updateScene` with `CaptureUpdateAction.NEVER` so the restore stays off the
  *   undo stack (PERSIST-02 restore half / Pitfall 4).
  *
- * Phase-3 scroll anchoring + mode indicator ARE wired here (this file owns the
- * iframe-side Excalidraw viewport — ANCH-01/02, MODE-02/03):
+ * Phase-3 scroll anchoring IS wired here (this file owns the iframe-side
+ * Excalidraw viewport — ANCH-01/02):
  * - A validated `SCROLL_SYNC` branch on the same window-message listener applies
  *   the NEGATED host scroll offset via `updateScene({ appState: { scrollX, scrollY },
  *   captureUpdate: CaptureUpdateAction.NEVER })` so element document coordinates
  *   stay pinned to the page as it scrolls/resizes/page-zooms. The offset is cached
  *   and re-primed after every restore/re-key (Pitfall 6) and is NEVER persisted.
- * - A validated `SET_MODE` branch drives a React `mode` mirror that repaints an
- *   always-visible, non-interactive in-iframe badge. It is a PAINTED element
- *   (`pointerEvents:'none'`), so it stays visible in browse mode where the parent
- *   iframe is `pointer-events:none` (Pitfall 5).
+ *
+ * Phase-3 gap-closure (CR-01): the in-iframe display-only mode badge is REMOVED —
+ * the always-interactive toolbar iframe (toolbar.html) now owns mode display + the
+ * toggle control. Because a keydown inside a focused Excalidraw canvas never crosses
+ * the frame boundary to the host document, the content script's host-capture hotkey
+ * can't fire once the canvas has focus; so this file registers a CAPTURE-PHASE
+ * keydown forwarder that, on the exact Alt+Shift+E combo, posts REQUEST_MODE_TOGGLE
+ * to `window.parent` (the content script handles it in 03-05 by flipping mode). That
+ * is the CR-01 send side — it restores the hotkey after the canvas has focus.
  *
  * Still NOT here: the `pointerEvents` browse-mode flip itself lives in the content
- * script (it owns the iframe element); this file only consumes SET_MODE to display
- * the current mode and SCROLL_SYNC to translate the scene.
+ * script (it owns the iframe element); this file only translates the scene on
+ * SCROLL_SYNC and forwards the toggle hotkey to the parent.
  */
 export function OverlayApp() {
   // The Excalidraw imperative handle, captured via the `excalidrawAPI` prop and
   // used for the re-key `updateScene` repaint.
   const apiRef = useRef<ExcalidrawAPI | null>(null);
-
-  // Phase-3 mode mirror (MODE-02). The content script OWNS the mode (it flips the
-  // iframe element's `pointerEvents`); this is a read-only display mirror updated
-  // via SET_MODE so the in-iframe indicator repaints on every mode change. Stored
-  // in React state (not a ref) precisely because it must trigger a re-render of
-  // the badge. Initialized to 'annotate' to match the content-script default on
-  // overlay-on; a lost initial SET_MODE is therefore harmless (the badge already
-  // shows the correct starting mode — 03-01 best-effort initial post).
-  const [mode, setMode] = useState<'annotate' | 'browse'>('annotate');
 
   // The current normalized-URL key (the save/restore key). Initialized to null:
   // until the content script's URL_PUSH arrives the iframe has no page key, so
@@ -337,15 +333,10 @@ export function OverlayApp() {
         return;
       }
 
-      // Phase-3 SET_MODE (MODE-02): mirror the content-script-owned mode so the
-      // in-iframe indicator repaints. View-only — this branch never flips
-      // pointerEvents (the content script owns that on the iframe ELEMENT, which
-      // is unreachable from inside the iframe document).
-      if (isSetMode(event.data)) {
-        setMode(event.data.mode);
-        return;
-      }
-
+      // NOTE: SET_MODE is no longer consumed here — the display-only badge was
+      // removed in 03-05; the always-interactive toolbar iframe (toolbar.html) now
+      // owns mode display + the toggle. This file only translates the scene on
+      // SCROLL_SYNC and re-keys on URL_PUSH.
       if (!isUrlPush(event.data)) return;
 
       const nextKey = event.data.normalizedUrl;
@@ -364,6 +355,25 @@ export function OverlayApp() {
 
     window.addEventListener('message', onMessage);
 
+    // CR-01 FORWARDER (D-2): a keydown inside the focused Excalidraw canvas never
+    // crosses the frame boundary to the HOST document, so the content script's
+    // host-capture Alt+Shift+E hotkey can't fire once the canvas has focus. To
+    // restore browse<->annotate toggling after drawing, forward the exact combo to
+    // the parent: on Alt+Shift+E ONLY, swallow the key (preventDefault +
+    // stopPropagation so Excalidraw never also sees it) and post REQUEST_MODE_TOGGLE
+    // to window.parent (targetOrigin '*', WR-01 — Chromium drops a pinned extension
+    // origin for this cross-process iframe). The content script enacts the flip
+    // (03-05 Task 1). Capture phase so we run BEFORE Excalidraw's component-scoped
+    // handlers; every other key passes through untouched.
+    function onModeHotkey(e: KeyboardEvent) {
+      if (e.altKey && e.shiftKey && e.code === 'KeyE') {
+        e.preventDefault();
+        e.stopPropagation();
+        window.parent?.postMessage({ type: REQUEST_MODE_TOGGLE }, '*');
+      }
+    }
+    window.addEventListener('keydown', onModeHotkey, true);
+
     // Handshake: tell the content script we are now listening so it (re)sends the
     // page key. The content script's single onMount URL_PUSH races this React
     // mount and is normally lost (this listener attaches after it fires), which
@@ -375,61 +385,17 @@ export function OverlayApp() {
 
     return () => {
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('keydown', onModeHotkey, true);
       // Flush any pending save on unmount so the last strokes survive the
       // overlay being torn down.
       writePendingSave(currentKeyRef.current);
     };
-    // onMessage/handleKeyChange close over stable refs; mount the listener once.
+    // onMessage/handleKeyChange/onModeHotkey close over stable refs; mount once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // MODE-02/03 indicator appearance. Distinct color + glyph + label per mode so
-  // the current mode is unmissable at a glance.
-  const isAnnotate = mode === 'annotate';
-
   return (
     <div style={{ position: 'fixed', inset: 0 }}>
-      {/*
-        Always-visible mode indicator (MODE-02 / RESEARCH Pattern 4 option 3): a
-        sibling fixed-position badge INSIDE the iframe wrapper — most placement /
-        contrast control, fully isolated from host CSS. It is a PAINTED,
-        NON-INTERACTIVE element: `pointerEvents: 'none'` means it never intercepts
-        canvas input AND (crucially) it stays VISIBLE when the parent iframe is
-        `pointer-events:none` in browse mode — pointer-events disables
-        interactivity, not painting (Pitfall 5). It only DISPLAYS state; the way
-        back from browse -> annotate is the content-script Alt+Shift+E hotkey, not
-        this badge (a click-through iframe can't receive the click anyway).
-      */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'fixed',
-          top: 12,
-          right: 12,
-          zIndex: 2147483647,
-          pointerEvents: 'none',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '6px 12px',
-          borderRadius: 9999,
-          fontFamily:
-            'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-          fontSize: 13,
-          fontWeight: 600,
-          lineHeight: 1,
-          color: '#ffffff',
-          background: isAnnotate
-            ? 'rgba(34, 139, 84, 0.95)'
-            : 'rgba(71, 85, 105, 0.95)',
-          border: `2px solid ${isAnnotate ? '#16a34a' : '#94a3b8'}`,
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
-          userSelect: 'none',
-        }}
-      >
-        <span aria-hidden="true">{isAnnotate ? '✏️' : '👁️'}</span>
-        <span>{isAnnotate ? 'Annotate' : 'Browse'}</span>
-      </div>
       <Excalidraw
         excalidrawAPI={(api) => {
           apiRef.current = api;
