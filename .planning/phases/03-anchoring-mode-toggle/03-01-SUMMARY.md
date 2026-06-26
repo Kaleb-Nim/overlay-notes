@@ -168,6 +168,12 @@ None - no external service configuration required.
 - Plan **03-03** (validation) owns the behavioral proofs: scroll smoothness/no-jank, browse-mode click-through (incl. the Pitfall-1 wheel question), hotkey no-collision on Gmail/Notion, and zoom-anchor stability.
 - Note for the iframe consumer: the SEND side uses `targetOrigin '*'` (WR-01); the receiver MUST NOT gate on `event.origin` (it is the host origin) — gate on `event.source === window.parent` + `isScrollSync`/`isSetMode`.
 
+## Self-Check: PASSED
+
+- Files exist: `components/messages.ts`, `entrypoints/content.ts`, `03-01-SUMMARY.md` — all FOUND.
+- Commits exist: `f2aad59` (Task 1), `b5a9ca0` (Task 2) — all FOUND.
+- `bun run compile` exits 0; `bun run build` produced `.output/chrome-mv3/manifest.json`.
+
 ---
 *Phase: 03-anchoring-mode-toggle*
 *Completed: 2026-06-26*
