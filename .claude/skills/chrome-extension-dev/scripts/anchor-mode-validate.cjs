@@ -239,11 +239,14 @@ async function anchorRow() {
       const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
       const drew = await drawRect(page, frame, cx - 80, cy - 40, cx + 80, cy + 40);
       const before = await inkBox(frame);
+      // Cap the scroll so the (content-anchored) drawing stays fully ON-SCREEN after it
+      // moves up by ~delta — a clipped bbox would skew the measured centroid.
+      const delta = before ? Math.max(60, Math.min(SCROLL_DELTA, before.minY - 60)) : SCROLL_DELTA;
       // Scripted scroll: drive the real host scroll bridge (passive listener -> rAF ->
-      // SCROLL_SYNC -> iframe negated-offset updateScene). Several steps to also exercise
-      // the per-frame coalescer for the long-task read.
-      for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, SCROLL_DELTA / 8); await page.waitForTimeout(30); }
-      await page.evaluate((d) => window.scrollTo(0, d), SCROLL_DELTA);
+      // SCROLL_SYNC -> iframe negated-offset updateScene). Several wheel steps first to
+      // also exercise the per-frame coalescer for the long-task read, then settle exactly.
+      for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, delta / 8); await page.waitForTimeout(30); }
+      await page.evaluate((d) => window.scrollTo(0, d), delta);
       await page.waitForTimeout(400);
       const scrollY = await page.evaluate(() => window.scrollY);
       const after = await inkBox(frame);
@@ -304,32 +307,39 @@ async function browseRow(key, url) {
       const enteredBrowse = await ensureMode(page, 'browse');
       const peBrowse = await pointerEventsOf(page);
 
+      // (d) drawings still visible — measured FIRST, immediately after entering browse,
+      // BEFORE the wheel test scrolls the page (the drawing is anchored to content, so a
+      // wheel-scroll correctly carries it off-screen; measuring after the scroll would
+      // falsely read "gone"). The button/text sentinels are position:fixed, so they stay
+      // put regardless of scroll and can be exercised in any order.
+      const inkAfter = await inkBox(frame);
+      const drawingsStillVisible = !!inkAfter;
+
       // (a) CLICK pass-through: click over the overlay region onto the host button.
       await page.mouse.click(cx, cy + 88).catch(() => {});
       await page.waitForTimeout(120);
       const clickPassedThrough = await page.evaluate(() => window.__amClicked === true);
 
-      // (b) WHEEL pass-through (THE landmine): wheel with the cursor over the overlay.
+      // (c) TEXT-SELECTION pass-through: drag-select host text under the overlay. The
+      // criterion (per plan) is a NON-EMPTY host selection through the overlay — the drag
+      // need not span the whole node.
+      const tBox = await page.evaluate(() => { const el = document.getElementById('__am_text'); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, x2: r.right }; });
+      await page.mouse.move(tBox.x + 2, tBox.y);
+      await page.mouse.down();
+      await page.mouse.move(tBox.x2 - 2, tBox.y, { steps: 12 });
+      await page.mouse.up();
+      await page.waitForTimeout(150);
+      const selectedText = await page.evaluate(() => (window.getSelection ? window.getSelection().toString() : ''));
+      const textSelectionPassedThrough = !!selectedText && selectedText.replace(/\s/g, '').length >= 5 && selectedText.includes('SELECT_THIS_HOST_TEXT');
+
+      // (b) WHEEL pass-through (THE landmine) — LAST, because it scrolls the host: wheel
+      // with the cursor over the overlay; pointer-events:none must let the host scroll.
       const scrollBefore = await page.evaluate(() => window.scrollY);
       await page.mouse.move(cx, cy);
       for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(30); }
       await page.waitForTimeout(250);
       const scrollAfter = await page.evaluate(() => window.scrollY);
       const wheelPassedThrough = scrollAfter > scrollBefore;
-
-      // (c) TEXT-SELECTION pass-through: drag-select host text under the overlay.
-      const tBox = await page.evaluate(() => { const el = document.getElementById('__am_text'); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, x2: r.right }; });
-      await page.mouse.move(tBox.x + 2, tBox.y);
-      await page.mouse.down();
-      await page.mouse.move(tBox.x2 - 2, tBox.y, { steps: 10 });
-      await page.mouse.up();
-      await page.waitForTimeout(150);
-      const selectedText = await page.evaluate(() => (window.getSelection ? window.getSelection().toString() : ''));
-      const textSelectionPassedThrough = !!selectedText && selectedText.includes('SENTINEL');
-
-      // (d) drawings still visible after entering browse mode.
-      const inkAfter = await inkBox(frame);
-      const drawingsStillVisible = !!inkAfter;
 
       results[key] = {
         url, drewInk, enteredBrowse, pointerEventsInBrowse: peBrowse,
@@ -409,7 +419,12 @@ async function zoomAnchorRow() {
         await page.waitForTimeout(120);
         await drawRect(page, frame, cx - 70, cy - 35, cx + 70, cy + 35);
         const before = await inkBox(frame);
-        await page.evaluate((d) => window.scrollTo(0, d), SCROLL_DELTA);
+        // Choose a scroll delta that keeps the (content-anchored) drawing ON-SCREEN after
+        // the scroll: it moves UP by ~delta, so cap delta below the drawing's top so the
+        // post-scroll bbox stays measurable at every zoom (the host zoom maps the click to
+        // a different on-canvas position, so derive the delta from the measured position).
+        const wantDelta = before ? Math.max(60, Math.min(SCROLL_DELTA, before.minY - 60)) : SCROLL_DELTA;
+        await page.evaluate((d) => window.scrollTo(0, d), wantDelta);
         await page.waitForTimeout(350);
         const scrollY = await page.evaluate(() => window.scrollY);
         const after = await inkBox(frame);
