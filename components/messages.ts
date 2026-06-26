@@ -82,3 +82,70 @@ export function isUrlPush(msg: unknown): msg is UrlPushMessage {
     typeof (msg as { normalizedUrl?: unknown }).normalizedUrl === 'string'
   );
 }
+
+/**
+ * Phase 3 adds two more content-script -> iframe messages: SCROLL_SYNC and
+ * SET_MODE. They are the cross-context transport for the scroll-anchor and
+ * mode-switch features.
+ *
+ * SCROLL_SYNC carries the host page's current scroll offset (`x`/`y` in CSS px);
+ * the content script streams one rAF-coalesced post per frame while the overlay
+ * is on, and the iframe translates the Excalidraw scene so sketches stay glued to
+ * their paragraph (ANCH-01/02). SET_MODE carries the active `mode`
+ * ('annotate' | 'browse'); the content script owns the mode (it flips the iframe
+ * element's `pointerEvents`) and posts SET_MODE so the iframe repaints its mode
+ * indicator (MODE-01/03).
+ *
+ * `isScrollSync` / `isSetMode` are the V5 input-validation control the iframe
+ * applies AFTER its `event.source === window.parent` source check (the same
+ * trust posture Phase 2 established for URL_PUSH — see components/OverlayApp.tsx
+ * WR-01/WR-02). Unlike the shape-only TOGGLE_OVERLAY guard, both guards also
+ * validate the PAYLOAD fields (numeric x/y; the mode literal) so the iframe never
+ * trusts a malformed offset or an out-of-range mode string.
+ */
+export const SCROLL_SYNC = 'SCROLL_SYNC' as const;
+
+export interface ScrollSyncMessage {
+  type: typeof SCROLL_SYNC;
+  x: number;
+  y: number;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * SCROLL_SYNC AND whose `x` and `y` are both numbers. The numeric-payload check
+ * (which TOGGLE_OVERLAY does not need) is the V5 control for the scroll offset
+ * crossing the content-script -> iframe boundary.
+ */
+export function isScrollSync(msg: unknown): msg is ScrollSyncMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === SCROLL_SYNC &&
+    typeof (msg as { x?: unknown }).x === 'number' &&
+    typeof (msg as { y?: unknown }).y === 'number'
+  );
+}
+
+export const SET_MODE = 'SET_MODE' as const;
+
+export interface SetModeMessage {
+  type: typeof SET_MODE;
+  mode: 'annotate' | 'browse';
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * SET_MODE AND whose `mode` is one of the two allowed literals. The mode-literal
+ * check is the V5 control for the mode value crossing the content-script ->
+ * iframe boundary.
+ */
+export function isSetMode(msg: unknown): msg is SetModeMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === SET_MODE &&
+    ((msg as { mode?: unknown }).mode === 'annotate' ||
+      (msg as { mode?: unknown }).mode === 'browse')
+  );
+}
