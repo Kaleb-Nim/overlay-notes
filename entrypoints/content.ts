@@ -1,5 +1,6 @@
 import {
   isOverlayReady,
+  isRequestModeToggle,
   isToggleOverlay,
   SCROLL_SYNC,
   SET_MODE,
@@ -56,6 +57,16 @@ import { normalizeUrl } from '@/lib/normalizeUrl';
  * here (not the heavy iframe) because only the content script can read host scroll
  * and style the iframe element. All Phase-3 listeners + the pending rAF are torn
  * down in the overlay-off branch so on/off cycles never accumulate them.
+ *
+ * Phase 3 gap-closure (CR-01 / MODE-01 / MODE-02): the content script ALSO mounts a
+ * SECOND always-interactive toolbar iframe (`/toolbar.html`, compact top-right,
+ * `pointerEvents:'auto'` at all times so it is clickable in BOTH modes), forwards an
+ * inbound source-validated REQUEST_MODE_TOGGLE from EITHER iframe to `setMode`
+ * (closing CR-01 — a keydown inside a focused canvas never reaches the host listener,
+ * so the overlay iframe forwards the combo, and the toolbar button posts the same
+ * request on click), and fans SET_MODE out to BOTH iframes so the toolbar indicator
+ * always reflects the live mode. Both iframes + the unified message listener are torn
+ * down together in the overlay-off branch.
  */
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -65,12 +76,19 @@ export default defineContentScript({
     // The live overlay iframe element, captured in onMount so the URL_PUSH
     // sender can reach its contentWindow after mount. Cleared on removal.
     let currentIframe: HTMLIFrameElement | null = null;
+    // Phase 3 gap-closure — the SECOND, always-interactive toolbar iframe (the
+    // mode toggle). Parallel to `ui` / `currentIframe`: `toolbarUi` is the WXT
+    // handle (mount/remove), `toolbarIframe` its live element (for its
+    // contentWindow). Both null when the overlay is off.
+    let toolbarUi: ReturnType<typeof createIframeUi> | null = null;
+    let toolbarIframe: HTMLIFrameElement | null = null;
     // Tears down the SPA-navigation watcher; installed while the overlay is
     // active, called on removal. Null when no overlay / watcher is installed.
     let stopRouteWatch: (() => void) | null = null;
-    // Tears down the OVERLAY_READY handshake listener; installed while the overlay
-    // is active, removed on toggle-off. Null when no overlay is mounted.
-    let stopReadyListen: (() => void) | null = null;
+    // Tears down the unified iframe `message` listener (OVERLAY_READY from either
+    // iframe + inbound REQUEST_MODE_TOGGLE); installed while the overlay is active,
+    // removed on toggle-off. Null when no overlay is mounted.
+    let stopIframeMessages: (() => void) | null = null;
 
     // Phase 3 — scroll bridge coalescer handle. Holds the pending
     // requestAnimationFrame id (0 = none scheduled). Cancelled on overlay-off.
@@ -151,23 +169,30 @@ export default defineContentScript({
       sendScroll();
     }
 
-    // MODE OWNERSHIP (MODE-01/03): assign the new mode, flip the iframe element's
-    // pointerEvents (THE click-through switch — 'auto' = annotate captures input,
-    // 'none' = browse lets clicks/selection pass through to the host while the
-    // drawings stay painted), and post SET_MODE so the iframe repaints its mode
-    // indicator. Same '*' targetOrigin / WR-01 contract as sendScroll above.
+    // SET_MODE FAN-OUT (D-3, MODE-02): broadcast the active mode to BOTH iframes so
+    // the overlay indicator AND the always-interactive toolbar button stay in sync.
+    // Same '*' targetOrigin / WR-01 contract as sendScroll (Chromium drops a pinned
+    // extension origin for these cross-process iframes). Each contentWindow is
+    // null-guarded — a not-yet-mounted iframe simply misses this post and is primed
+    // by its OVERLAY_READY handshake instead.
+    function postModeToIframes(m: 'annotate' | 'browse') {
+      const msg = { type: SET_MODE, mode: m } satisfies SetModeMessage;
+      currentIframe?.contentWindow?.postMessage(msg, '*');
+      toolbarIframe?.contentWindow?.postMessage(msg, '*');
+    }
+
+    // MODE OWNERSHIP (MODE-01/03): assign the new mode, flip pointerEvents on ONLY
+    // the main overlay iframe (THE click-through switch — 'auto' = annotate captures
+    // input, 'none' = browse lets clicks/selection pass through to the host while the
+    // drawings stay painted), then fan SET_MODE out to both iframes so each repaints
+    // its indicator. The toolbar iframe's pointerEvents is NEVER touched here — it
+    // stays 'auto' at all times so the toggle is reachable in browse mode too.
     function setMode(next: 'annotate' | 'browse') {
       mode = next;
       if (currentIframe) {
         currentIframe.style.pointerEvents = next === 'annotate' ? 'auto' : 'none';
       }
-      const win = currentIframe?.contentWindow;
-      if (win) {
-        win.postMessage(
-          { type: SET_MODE, mode: next } satisfies SetModeMessage,
-          '*',
-        );
-      }
+      postModeToIframes(next);
     }
 
     // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
@@ -220,10 +245,17 @@ export default defineContentScript({
         ui.remove();
         ui = null;
         currentIframe = null;
+        // Phase 3 gap-closure: tear the toolbar iframe down IN PARALLEL with the
+        // main overlay iframe so on/off cycles leave zero iframes behind.
+        toolbarUi?.remove();
+        toolbarUi = null;
+        toolbarIframe = null;
         stopRouteWatch?.();
         stopRouteWatch = null;
-        stopReadyListen?.();
-        stopReadyListen = null;
+        // Remove the unified iframe message listener (OVERLAY_READY + inbound
+        // REQUEST_MODE_TOGGLE) so no leaked listener survives the off cycle.
+        stopIframeMessages?.();
+        stopIframeMessages = null;
         // Phase 3 teardown: remove the scroll/resize/keydown listeners by their
         // named refs and cancel any pending rAF so on/off cycles never accumulate
         // listeners or leak a scheduled frame (PATTERNS.md listener-teardown gap).
@@ -234,6 +266,36 @@ export default defineContentScript({
         rafId = 0;
         return;
       }
+
+      // UNIFIED IFRAME MESSAGE LISTENER (D-2 inbound + readiness). Registered HERE,
+      // in the on-branch BEFORE either iframe is mounted, so no early OVERLAY_READY
+      // from a fast-loading iframe React app can be missed. It source-validates
+      // against BOTH the overlay AND the toolbar iframe's contentWindow (the WR-02
+      // posture extended to two iframes), then dispatches:
+      //   - OVERLAY_READY (from either iframe): answer with sendUrlPush() (re-key the
+      //     overlay; the toolbar ignores URL_PUSH) AND postModeToIframes(mode) to
+      //     prime the requesting iframe's indicator with the current mode — race-safe
+      //     for a late-mounting toolbar or overlay.
+      //   - REQUEST_MODE_TOGGLE (from either iframe): toggle the mode (THE CR-01
+      //     receiving end for the overlay's forwarded hotkey AND the toolbar-click
+      //     receiving end). The content script owns the mode, so it enacts the flip.
+      const onIframeMessage = (event: MessageEvent) => {
+        if (
+          event.source !== currentIframe?.contentWindow &&
+          event.source !== toolbarIframe?.contentWindow
+        )
+          return;
+        if (isOverlayReady(event.data)) {
+          sendUrlPush();
+          postModeToIframes(mode);
+        } else if (isRequestModeToggle(event.data)) {
+          setMode(mode === 'annotate' ? 'browse' : 'annotate');
+        }
+      };
+      stopIframeMessages?.();
+      window.addEventListener('message', onIframeMessage);
+      stopIframeMessages = () =>
+        window.removeEventListener('message', onIframeMessage);
 
       // Not showing -> inject a full-page transparent fixed iframe (on).
       ui = createIframeUi(ctx, {
@@ -270,29 +332,9 @@ export default defineContentScript({
           sendScroll();
           setMode('annotate');
 
-          // Answer the iframe's OVERLAY_READY handshake by (re)sending the key.
-          // This deterministically closes the iframe-mount race: the onMount
-          // sendUrlPush below races the iframe's React app and is usually lost
-          // (the app's message listener isn't attached yet), so the page would
-          // stay un-keyed and never save/restore. The iframe posts OVERLAY_READY
-          // the instant its listener mounts; this listener (installed here, BEFORE
-          // the iframe document finishes loading) catches it and pushes the key
-          // when the iframe is provably listening. Installed before sendUrlPush so
-          // an early READY can never be missed.
-          stopReadyListen?.();
-          const onReady = (event: MessageEvent) => {
-            // Only honor a READY from THIS overlay iframe's window.
-            if (event.source !== currentIframe?.contentWindow) return;
-            if (!isOverlayReady(event.data)) return;
-            sendUrlPush();
-          };
-          window.addEventListener('message', onReady);
-          stopReadyListen = () =>
-            window.removeEventListener('message', onReady);
-
           // Best-effort initial push (covers the case where the iframe was
-          // already listening before this handler ran). The handshake above is
-          // the reliable path; this is a harmless belt-and-suspenders.
+          // already listening before this handler ran). The unified OVERLAY_READY
+          // handshake above is the reliable path; this is belt-and-suspenders.
           sendUrlPush();
 
           // While the overlay is active, re-push the freshly normalized key on
@@ -303,6 +345,37 @@ export default defineContentScript({
         },
       });
       ui.mount();
+
+      // SECOND TOOLBAR IFRAME (D-3, MODE-01). Created/appended AFTER the main
+      // overlay iframe so it stacks ABOVE it at the shared max z-index (DOM order
+      // breaks z-index ties — ORDERING REQUIREMENT: keep this mount after ui.mount).
+      // It is a small fixed box in the top-right whose `pointerEvents` is set to
+      // 'auto' ONCE here and NEVER toggled by setMode — that is what makes the mode
+      // toggle clickable in BOTH annotate and browse modes (the overlay iframe goes
+      // pointerEvents:'none' in browse, but this one never does).
+      toolbarUi = createIframeUi(ctx, {
+        page: '/toolbar.html',
+        position: 'overlay',
+        anchor: 'html',
+        onMount: (_wrapper, iframe) => {
+          toolbarIframe = iframe;
+          Object.assign(iframe.style, {
+            position: 'fixed',
+            top: '12px',
+            right: '12px',
+            width: '190px',
+            height: '46px',
+            border: '0',
+            margin: '0',
+            background: 'transparent',
+            zIndex: '2147483647',
+            colorScheme: 'normal',
+            // Set ONCE — never toggled by setMode (reachable in both modes).
+            pointerEvents: 'auto',
+          });
+        },
+      });
+      toolbarUi.mount();
     }
 
     // V5 input validation (T-01-01): only react to a message that is exactly
