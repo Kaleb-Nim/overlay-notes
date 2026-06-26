@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off (completed 2026-06-25)
 - [x] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes (completed 2026-06-25)
-- [ ] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch
+- [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (completed 2026-06-26)
 - [ ] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop
 
 ## Phase Details
@@ -89,7 +89,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut, and the current mode is always visually obvious.
   4. In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (e.g. Gmail, Notion).
 
-**Plans**: 2/3 plans executed
+**Plans**: 3/3 plans complete
 
 **Wave 1**
 
@@ -101,7 +101,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 03-03-PLAN.md — chrome-extension-dev validation: anchor pin-correctness + smoothness, browse-mode click/wheel/text-selection pass-through on Gmail/Notion (settles the wheel-pass-through landmine), Alt+Shift+E no-collision, zoom-anchor at 80/100/150%
+- [x] 03-03-PLAN.md — chrome-extension-dev validation: anchor pin-correctness + smoothness, browse-mode click/wheel/text-selection pass-through on Gmail/Notion (settles the wheel-pass-through landmine), Alt+Shift+E no-collision, zoom-anchor at 80/100/150%
 
 **UI hint**: yes
 
@@ -117,7 +117,20 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The popup exposes the per-tab overlay toggle, the current mode indicator, and the clear-page action, with per-tab state that survives navigation.
   4. The complete annotate-save-close-reopen-restore loop works on 5+ real study sites (e.g. arXiv, MDN, Wikipedia, Notion, GitHub), with the badge appearing and disappearing correctly.
 
-**Plans**: TBD
+**Plans**: 3 plans
+
+**Wave 1**
+
+- [ ] 04-01-PLAN.md — Foundation: 5 new message triads + guards (messages.ts) + hasNotes/deleteNote DB helpers (lib/db.ts)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 04-02-PLAN.md — SW per-tab authority + badge (background.ts), content reportState + relays (content.ts), iframe NOTES_CHANGED + race-safe CLEAR_PAGE (OverlayApp.tsx), and the React popup (toggle + read-only mode indicator + clear-with-confirm)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 04-03-PLAN.md — loop-validate.cjs harness: full annotate→save→close→reopen→restore loop + badge appear/disappear + popup + clear-race assertions across arXiv/MDN/Wikipedia/Notion/GitHub, plus the end-of-phase human-verify checklist
+
 **UI hint**: yes
 
 ## Progress
@@ -129,5 +142,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
-| 3. Anchoring & Mode Toggle | 2/3 | In Progress|  |
-| 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
+| 3. Anchoring & Mode Toggle | 3/3 | Complete   | 2026-06-26 |
+| 4. V1 Loop Closure & Hardening | 0/3 | Not started | - |
