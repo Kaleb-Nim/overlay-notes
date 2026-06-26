@@ -149,3 +149,42 @@ export function isSetMode(msg: unknown): msg is SetModeMessage {
       (msg as { mode?: unknown }).mode === 'browse')
   );
 }
+
+/**
+ * Phase 3 gap-closure adds REQUEST_MODE_TOGGLE: the CHILD -> PARENT (iframe ->
+ * content-script) request to flip the active mode. Two iframes post it: (1) the
+ * overlay iframe forwards the toggle hotkey here once the Excalidraw canvas has
+ * focus and swallows the key (closing CR-01 — the bare content-script command
+ * never reaches a focused canvas), and (2) the new always-interactive toolbar
+ * button posts it on click (MODE-01 — the verification BLOCKER had no clickable
+ * toggle). The content script owns the mode, so it cannot live in the iframe;
+ * the iframe can only REQUEST a flip, which the parent then enacts (flips
+ * pointerEvents + re-broadcasts SET_MODE).
+ *
+ * It carries no payload — the request itself is the whole signal — so the guard
+ * is SHAPE-ONLY (like isToggleOverlay / isOverlayReady). The content-script
+ * consumer (03-05) trusts it only after validating `event.source` is one of the
+ * extension iframes' contentWindow PLUS this shape guard — the same trust
+ * posture as OVERLAY_READY.
+ */
+export const REQUEST_MODE_TOGGLE = 'REQUEST_MODE_TOGGLE' as const;
+
+export interface RequestModeToggleMessage {
+  type: typeof REQUEST_MODE_TOGGLE;
+}
+
+/**
+ * Type guard for the iframe->content-script mode-toggle request. Shape-only
+ * check (no payload), matching the postMessage trust posture: the content script
+ * reacts by toggling the mode it already owns; it never trusts payload data from
+ * this message.
+ */
+export function isRequestModeToggle(
+  msg: unknown,
+): msg is RequestModeToggleMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === REQUEST_MODE_TOGGLE
+  );
+}
