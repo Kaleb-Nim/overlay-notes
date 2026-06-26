@@ -89,7 +89,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut, and the current mode is always visually obvious.
   4. In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (e.g. Gmail, Notion).
 
-**Plans**: 3/3 plans complete
+**Plans**: 6 plans (3 original complete; 3 gap-closure for MODE-01 toolbar control + CR-01 hotkey)
 
 **Wave 1**
 
@@ -102,6 +102,18 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Wave 3** *(blocked on Wave 2 completion)*
 
 - [x] 03-03-PLAN.md — chrome-extension-dev validation: anchor pin-correctness + smoothness, browse-mode click/wheel/text-selection pass-through on Gmail/Notion (settles the wheel-pass-through landmine), Alt+Shift+E no-collision, zoom-anchor at 80/100/150%
+
+**Gap Closure Wave 1** *(verification BLOCKER MODE-01 + critical CR-01)*
+
+- [ ] 03-04-PLAN.md — REQUEST_MODE_TOGGLE message triad + new always-interactive toolbar entrypoint (entrypoints/toolbar/* + components/ToolbarApp.tsx: one accessible button = indicator + control) + toolbar.html web-accessible-resource
+
+**Gap Closure Wave 2** *(blocked on Gap Closure Wave 1)*
+
+- [ ] 03-05-PLAN.md — content.ts: second toolbar iframe lifecycle + inbound REQUEST_MODE_TOGGLE → setMode (closes CR-01) + SET_MODE fan-out to both iframes; OverlayApp.tsx: capture-phase Alt+Shift+E forwarder + remove the now-redundant display-only badge
+
+**Gap Closure Wave 3** *(blocked on Gap Closure Wave 2)*
+
+- [ ] 03-06-PLAN.md — anchor-mode-validate.cjs: new post-drawing keyboard-toggle (real canvas-focus path) + toolbar-click bidirectional scenarios + indicator read from the toolbar iframe; retained anchor/zoom/browse/hotkey regressions; re-queue the end-of-phase human-verify checklist
 
 **UI hint**: yes
 
@@ -142,5 +154,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
-| 3. Anchoring & Mode Toggle | 3/3 | Gaps Found | 2026-06-26 |
+| 3. Anchoring & Mode Toggle | 3/3 + 0/3 gap closure | Gap Closure Planned | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 0/3 | Not started | - |
