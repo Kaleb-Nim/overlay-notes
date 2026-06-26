@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useRef } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -6,7 +6,12 @@ import {
 } from '@excalidraw/excalidraw';
 import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
-import { isUrlPush, OVERLAY_READY } from '@/components/messages';
+import {
+  isScrollSync,
+  isSetMode,
+  isUrlPush,
+  OVERLAY_READY,
+} from '@/components/messages';
 
 // Derive the onChange / excalidrawAPI signatures straight from the component's
 // own props (the source of truth) instead of importing fragile internal element
@@ -55,12 +60,35 @@ const AUTOSAVE_DEBOUNCE_MS = 600;
  *   `updateScene` with `CaptureUpdateAction.NEVER` so the restore stays off the
  *   undo stack (PERSIST-02 restore half / Pitfall 4).
  *
- * Deliberately NOT here: the pointerEvents browse-mode toggle (Phase 3).
+ * Phase-3 scroll anchoring + mode indicator ARE wired here (this file owns the
+ * iframe-side Excalidraw viewport — ANCH-01/02, MODE-02/03):
+ * - A validated `SCROLL_SYNC` branch on the same window-message listener applies
+ *   the NEGATED host scroll offset via `updateScene({ appState: { scrollX, scrollY },
+ *   captureUpdate: CaptureUpdateAction.NEVER })` so element document coordinates
+ *   stay pinned to the page as it scrolls/resizes/page-zooms. The offset is cached
+ *   and re-primed after every restore/re-key (Pitfall 6) and is NEVER persisted.
+ * - A validated `SET_MODE` branch drives a React `mode` mirror that repaints an
+ *   always-visible, non-interactive in-iframe badge. It is a PAINTED element
+ *   (`pointerEvents:'none'`), so it stays visible in browse mode where the parent
+ *   iframe is `pointer-events:none` (Pitfall 5).
+ *
+ * Still NOT here: the `pointerEvents` browse-mode flip itself lives in the content
+ * script (it owns the iframe element); this file only consumes SET_MODE to display
+ * the current mode and SCROLL_SYNC to translate the scene.
  */
 export function OverlayApp() {
   // The Excalidraw imperative handle, captured via the `excalidrawAPI` prop and
   // used for the re-key `updateScene` repaint.
   const apiRef = useRef<ExcalidrawAPI | null>(null);
+
+  // Phase-3 mode mirror (MODE-02). The content script OWNS the mode (it flips the
+  // iframe element's `pointerEvents`); this is a read-only display mirror updated
+  // via SET_MODE so the in-iframe indicator repaints on every mode change. Stored
+  // in React state (not a ref) precisely because it must trigger a re-render of
+  // the badge. Initialized to 'annotate' to match the content-script default on
+  // overlay-on; a lost initial SET_MODE is therefore harmless (the badge already
+  // shows the correct starting mode — 03-01 best-effort initial post).
+  const [mode, setMode] = useState<'annotate' | 'browse'>('annotate');
 
   // The current normalized-URL key (the save/restore key). Initialized to null:
   // until the content script's URL_PUSH arrives the iframe has no page key, so
@@ -103,6 +131,14 @@ export function OverlayApp() {
   // clobbering the newer key's scene or its change gate.
   const rekeyEpochRef = useRef(0);
   const isRestoringRef = useRef(false);
+
+  // Phase-3 scroll anchoring: the most recent host scroll offset (CSS px) pushed
+  // by the content script's SCROLL_SYNC stream. Held in a ref (not state) because
+  // (a) it changes once per animation frame during a scroll — re-rendering on each
+  // would be wasteful — and (b) the re-key restore path reads it synchronously to
+  // re-prime the offset after repainting elements (RESEARCH Pitfall 6). Initialized
+  // to {0,0}: until the first SCROLL_SYNC the page is at scroll-origin anyway.
+  const lastScrollRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Write the current pending scene for `key` to IndexedDB now, clearing the
   // debounce. No-op when there is no key or no pending scene.
@@ -218,6 +254,19 @@ export function OverlayApp() {
         appState: scene.appState as UpdateSceneData['appState'],
         captureUpdate: CaptureUpdateAction.NEVER,
       });
+      // RE-PRIME AFTER RESTORE (RESEARCH Pitfall 6): the restore above repaints
+      // elements at their DOCUMENT coordinates with the scene at scroll-origin
+      // (0,0). Immediately re-apply the most recent scroll offset so restored
+      // notes land beside their content at the page's CURRENT scroll position
+      // rather than at (0,0) until the next SCROLL_SYNC frame. Order matters:
+      // elements first, then the offset. Capture suppressed (same discipline).
+      api.updateScene({
+        appState: {
+          scrollX: -lastScrollRef.current.x,
+          scrollY: -lastScrollRef.current.y,
+        },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
     } finally {
       // Only the CURRENT (not superseded) re-key may reopen the save path: a
       // stale restore that returned early above left `isRestoringRef` owned by
@@ -257,9 +306,46 @@ export function OverlayApp() {
   // reads/writes the record for the key it is handed.
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      // WR-02: only honor a URL_PUSH from the parent (host) frame that injected
+      // WR-02: only honor a message from the parent (host) frame that injected
       // this iframe, mirroring the content script's READY `event.source` guard.
+      // This single source check guards every Phase-2 + Phase-3 message branch
+      // below. NOTE (WR-01): we deliberately do NOT gate on `event.origin` — the
+      // SEND side posts with `targetOrigin '*'` (Chromium drops a pinned
+      // extension-origin for this cross-process iframe, empirically verified in
+      // Phase 2 / re-affirmed in 03-01), and `event.origin` is the HOST page's
+      // origin, never the extension's. The trust controls are `event.source ===
+      // window.parent` (here) AND the per-message shape/payload guard (below).
       if (event.source !== window.parent) return;
+
+      // Phase-3 SCROLL_SYNC (ANCH-01/02): translate the live Excalidraw scene so
+      // element document coordinates stay glued to the page. When the host scrolls
+      // DOWN by y, the scene content must move UP by y to track its paragraph, so
+      // the viewport offset is the NEGATED scroll offset: appState.scrollX = -x,
+      // scrollY = -y (RESEARCH Pattern 1). No device-pixel/zoom-ratio factor is
+      // applied — page zoom is zoom-invariant in CSS px (Pitfall 3).
+      // `CaptureUpdateAction.NEVER` keeps
+      // every per-frame scroll OFF the undo stack (Anti-Patterns: otherwise the
+      // first Ctrl+Z would "undo a scroll"). The offset is NEVER written into the
+      // persisted note record — it is ephemeral view state only. We cache it in
+      // `lastScrollRef` so the re-key restore path can re-prime it (Pitfall 6).
+      if (isScrollSync(event.data)) {
+        lastScrollRef.current = { x: event.data.x, y: event.data.y };
+        apiRef.current?.updateScene({
+          appState: { scrollX: -event.data.x, scrollY: -event.data.y },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+        return;
+      }
+
+      // Phase-3 SET_MODE (MODE-02): mirror the content-script-owned mode so the
+      // in-iframe indicator repaints. View-only — this branch never flips
+      // pointerEvents (the content script owns that on the iframe ELEMENT, which
+      // is unreachable from inside the iframe document).
+      if (isSetMode(event.data)) {
+        setMode(event.data.mode);
+        return;
+      }
+
       if (!isUrlPush(event.data)) return;
 
       const nextKey = event.data.normalizedUrl;
@@ -297,8 +383,53 @@ export function OverlayApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // MODE-02/03 indicator appearance. Distinct color + glyph + label per mode so
+  // the current mode is unmissable at a glance.
+  const isAnnotate = mode === 'annotate';
+
   return (
     <div style={{ position: 'fixed', inset: 0 }}>
+      {/*
+        Always-visible mode indicator (MODE-02 / RESEARCH Pattern 4 option 3): a
+        sibling fixed-position badge INSIDE the iframe wrapper — most placement /
+        contrast control, fully isolated from host CSS. It is a PAINTED,
+        NON-INTERACTIVE element: `pointerEvents: 'none'` means it never intercepts
+        canvas input AND (crucially) it stays VISIBLE when the parent iframe is
+        `pointer-events:none` in browse mode — pointer-events disables
+        interactivity, not painting (Pitfall 5). It only DISPLAYS state; the way
+        back from browse -> annotate is the content-script Alt+Shift+E hotkey, not
+        this badge (a click-through iframe can't receive the click anyway).
+      */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          top: 12,
+          right: 12,
+          zIndex: 2147483647,
+          pointerEvents: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '6px 12px',
+          borderRadius: 9999,
+          fontFamily:
+            'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+          fontSize: 13,
+          fontWeight: 600,
+          lineHeight: 1,
+          color: '#ffffff',
+          background: isAnnotate
+            ? 'rgba(34, 139, 84, 0.95)'
+            : 'rgba(71, 85, 105, 0.95)',
+          border: `2px solid ${isAnnotate ? '#16a34a' : '#94a3b8'}`,
+          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
+          userSelect: 'none',
+        }}
+      >
+        <span aria-hidden="true">{isAnnotate ? '✏️' : '👁️'}</span>
+        <span>{isAnnotate ? 'Annotate' : 'Browse'}</span>
+      </div>
       <Excalidraw
         excalidrawAPI={(api) => {
           apiRef.current = api;
