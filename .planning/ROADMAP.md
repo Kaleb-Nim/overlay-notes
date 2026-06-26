@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off (completed 2026-06-25)
 - [x] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes (completed 2026-06-25)
-- [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (completed 2026-06-26)
+- [ ] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey)
 - [ ] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop
 
 ## Phase Details
@@ -142,5 +142,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
-| 3. Anchoring & Mode Toggle | 3/3 | Complete   | 2026-06-26 |
+| 3. Anchoring & Mode Toggle | 3/3 | Gaps Found | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 0/3 | Not started | - |

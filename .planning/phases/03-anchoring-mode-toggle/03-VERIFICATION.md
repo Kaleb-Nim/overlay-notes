@@ -184,3 +184,16 @@ A user without keyboard access (or who does not know the shortcut) has no way to
 
 *Verified: 2026-06-27*
 *Verifier: Claude (gsd-verifier)*
+
+---
+
+## Orchestrator Playwright Verification (post-verify, 2026-06-27)
+
+Ran the project `chrome-extension-dev` Playwright harness + a focused A/B/C repro against the real built `.output/chrome-mv3` (extId `lomljflijhfjengbkgemfbfipkcbbpfd`) to resolve the queued human_verification items:
+
+- **Phase-2 persistence regression — PASS.** `persist-validate.cjs`: saveRestore PASS, extensionOriginDb PASS, swSurvival PASS, spaReKey PASS, 0 console errors. Phase-3's `OverlayApp.tsx` restore-path change did NOT regress Phase-2 persistence. → resolves the persistence-regression human-check item.
+- **Anchor (ANCH-01) — PASS.** Drawing moved exactly −236px against a +236px scroll (`pinnedToContent:true`); zoom 80/100/150% all pinned (wave-3 harness).
+- **No-jank (ANCH-02) — `longTaskCount:0`** proxy; subjective smoothness still warrants a brief human glance.
+- **Mode indicator (MODE-02) — PASS.** Distinct annotate/browse badge (wave-3 harness).
+- **Browse pass-through (MODE-03) — PASS.** Gmail + Notion click/wheel/text-selection pass-through; Landmine-1 settled (wave-3 harness).
+- **MODE-01 toggle — FAIL (empirically confirms the blocker AND code-review CR-01).** A/B/C repro: the real `Alt+Shift+E` flips mode with HOST focus (`auto→none`) but is DEAD once the Excalidraw canvas has focus after drawing (`auto→auto`, `activeElement:iframe`); a synthetic host `dispatchEvent` flips it (`auto→none`) — exactly how the harness masked it. With no clickable control, a user who has drawn is stuck in annotate mode. → CR-01 + MODE-01 must be closed together: forward the combo from inside the iframe (`REQUEST_MODE_TOGGLE` → content-script `setMode`), and expose a clickable control that posts the same message.
