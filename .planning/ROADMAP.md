@@ -89,7 +89,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut, and the current mode is always visually obvious.
   4. In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (e.g. Gmail, Notion).
 
-**Plans**: 1/3 plans executed
+**Plans**: 2/3 plans executed
 
 **Wave 1**
 
@@ -97,7 +97,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 03-02-PLAN.md — iframe consumer: SCROLL_SYNC → updateScene scroll-apply (captureUpdate NEVER) + re-prime after Phase-2 restore, and always-visible in-iframe annotate/browse indicator driven by SET_MODE
+- [x] 03-02-PLAN.md — iframe consumer: SCROLL_SYNC → updateScene scroll-apply (captureUpdate NEVER) + re-prime after Phase-2 restore, and always-visible in-iframe annotate/browse indicator driven by SET_MODE
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -129,5 +129,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
-| 3. Anchoring & Mode Toggle | 1/3 | In Progress|  |
+| 3. Anchoring & Mode Toggle | 2/3 | In Progress|  |
 | 4. V1 Loop Closure & Hardening | 0/TBD | Not started | - |
