@@ -4,9 +4,14 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    // Empty action: a browser-action icon with no popup, so
-    // chrome.action.onClicked fires (Pitfall 3 — a popup suppresses onClicked;
-    // the popup UI is Phase 4).
+    // Phase 4 adds the popup: the `entrypoints/popup/` directory entrypoint makes
+    // WXT auto-inject `action.default_popup` (popup.html) and MERGE it into this
+    // `action: {}`, so keep `action: {}` (the merge target). Because a popup
+    // SUPPRESSES chrome.action.onClicked (Pitfall 1), background.ts no longer
+    // registers an onClicked listener — the popup drives the overlay toggle via
+    // TOGGLE_OVERLAY_FROM_POPUP, and the Ctrl/Cmd+Shift+Y command stays the direct
+    // toggle path. popup.html is NOT injected into pages, so it is deliberately
+    // absent from web_accessible_resources below.
     action: {},
     // Least-privilege (V4 / T-01-02): only activeTab. The content script's
     // matches: ['<all_urls>'] covers injection; messaging the active tab needs

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- WXT maps <title> to action.default_title (the icon tooltip). -->
+    <title>Overlay Notes</title>
+    <style>
+      /* A popup is a fixed-width panel sized to its content, NOT the overlay's
+         transparent full-page fixed surface. Keep it small and clean — the popup
+         is the management surface (toggle + mode readout + clear), not a dashboard
+         (DASH-01 is v2 / out of scope). */
+      body {
+        width: 260px;
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+          sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- PopupApp mounts into #root via main.tsx (createRoot). -->
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

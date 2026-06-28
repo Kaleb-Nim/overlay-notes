@@ -1,10 +1,15 @@
 import {
+  CLEAR_PAGE,
+  isClearPage,
+  isNotesChanged,
   isOverlayReady,
   isRequestModeToggle,
   isToggleOverlay,
+  REPORT_STATE,
   SCROLL_SYNC,
   SET_MODE,
   URL_PUSH,
+  type ReportStateMessage,
   type ScrollSyncMessage,
   type SetModeMessage,
   type UrlPushMessage,
@@ -126,6 +131,24 @@ export default defineContentScript({
       );
     }
 
+    // Phase 4 — report the per-tab snapshot to the service worker (the proactive
+    // badge data path, PERSIST-03). Sent over `browser.runtime` (NOT a postMessage
+    // to the iframe): the SW folds it into its per-tab Map and sets/clears the
+    // badge for THIS tab. `ui != null` is the live overlayOn source (the WXT handle
+    // is non-null only while the overlay is mounted); `mode` is the Phase-3
+    // content-owned mode. Called on inject (overlay OFF too), on every route change
+    // (always-on watcher in main), on every mode change (setMode), and in both
+    // toggle branches — the full badge-trigger set. The SW gates on `sender.tab?.id`
+    // so a forged REPORT_STATE can only mis-badge the forging tab itself (T-04-01).
+    function reportState() {
+      void browser.runtime.sendMessage({
+        type: REPORT_STATE,
+        normalizedUrl: normalizeUrl(location.href),
+        overlayOn: ui != null,
+        mode,
+      } satisfies ReportStateMessage);
+    }
+
     // SCROLL BRIDGE (ANCH-01/02): stream the host scroll offset to the iframe as
     // one rAF-coalesced SCROLL_SYNC per frame. `sendScroll` returns early if a
     // frame is already scheduled (coalesce: at most one post/frame on fast
@@ -193,6 +216,11 @@ export default defineContentScript({
         currentIframe.style.pointerEvents = next === 'annotate' ? 'auto' : 'none';
       }
       postModeToIframes(next);
+      // Phase 4 — setMode is the SINGLE choke point for every mode change (inbound
+      // REQUEST_MODE_TOGGLE from the toolbar click / the overlay's forwarded
+      // Alt+Shift+E, AND the host-capture hotkey), so reporting here updates the
+      // popup's read-only mode indicator on EVERY path with one call.
+      reportState();
     }
 
     // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
@@ -264,6 +292,10 @@ export default defineContentScript({
         document.removeEventListener('keydown', onModeKeydown, true);
         cancelAnimationFrame(rafId);
         rafId = 0;
+        // Phase 4 — overlayOn just became false; report so the SW updates the
+        // tab's overlayOn (Trigger 7). Toggling OFF does NOT clear the badge — the
+        // badge reflects the DB (saved notes), not the overlay's on/off state.
+        reportState();
         return;
       }
 
@@ -290,6 +322,15 @@ export default defineContentScript({
           postModeToIframes(mode);
         } else if (isRequestModeToggle(event.data)) {
           setMode(mode === 'annotate' ? 'browse' : 'annotate');
+        } else if (
+          isNotesChanged(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Phase 4 — only the OVERLAY iframe (which owns the DB) emits
+          // NOTES_CHANGED on the notes 0<->>0 boundary; the toolbar never does.
+          // Require the overlay source explicitly, then relay to the SW so it
+          // re-asserts the badge for this tab.
+          void browser.runtime.sendMessage(event.data);
         }
       };
       stopIframeMessages?.();
@@ -376,13 +417,41 @@ export default defineContentScript({
         },
       });
       toolbarUi.mount();
+
+      // Phase 4 — overlayOn just became true; report so the SW updates the tab's
+      // overlayOn (it routes a live CLEAR_PAGE to the iframe rather than deleting
+      // directly while the overlay is open).
+      reportState();
     }
 
-    // V5 input validation (T-01-01): only react to a message that is exactly
-    // { type: TOGGLE_OVERLAY }. Ignore any other shape. In Phase 1 only the
-    // background sends messages.
+    // V5 input validation (T-01-01): react only to known SW->content message
+    // shapes. TOGGLE_OVERLAY mounts/removes the overlay; CLEAR_PAGE (Phase 4) is
+    // forwarded to the OVERLAY iframe when the overlay is live so the iframe does
+    // the race-safe scene-clear + record delete (it owns the Dexie scene/DB). The
+    // CLEAR_PAGE post targets ONLY `currentIframe` — NEVER `toolbarIframe`, which
+    // is mode-only with no scene/DB (a CLEAR_PAGE there would silently no-op and
+    // leave the record undeleted). Same '*' targetOrigin / WR-01 contract as
+    // sendUrlPush. When the overlay is OFF the SW deletes the record directly, so
+    // this leg only ever fires with a live overlay iframe.
     browser.runtime.onMessage.addListener((msg) => {
-      if (isToggleOverlay(msg)) toggle();
+      if (isToggleOverlay(msg)) {
+        toggle();
+        return;
+      }
+      if (isClearPage(msg)) {
+        currentIframe?.contentWindow?.postMessage({ type: CLEAR_PAGE }, '*');
+      }
     });
+
+    // Phase 4 — ALWAYS-ON per-tab state reporting (PERSIST-03). Report the host
+    // URL on inject (overlay OFF too) and install a route watcher that re-reports
+    // on every navigation, so the SW badge reflects this page's saved notes even
+    // before the overlay is ever opened. This watcher is INSTALLED IN main()
+    // INDEPENDENTLY of the overlay/toolbar lifecycle (which only exists while the
+    // overlay is on) and stays installed for the content script's lifetime — it is
+    // the badge driver, distinct from the overlay-on-only onRouteChange(sendUrlPush)
+    // re-key watcher.
+    reportState();
+    onRouteChange(reportState);
   },
 });

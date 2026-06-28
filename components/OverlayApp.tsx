@@ -7,8 +7,10 @@ import {
 import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
 import {
+  isClearPage,
   isScrollSync,
   isUrlPush,
+  NOTES_CHANGED,
   OVERLAY_READY,
   REQUEST_MODE_TOGGLE,
 } from '@/components/messages';
@@ -107,6 +109,12 @@ export function OverlayApp() {
   // no-op onChange calls so we don't thrash IndexedDB (RESEARCH Pattern 1).
   const lastHashRef = useRef<number>(0);
 
+  // Phase 4 — last reported notes-present state (PERSIST-03). The badge trigger is
+  // the 0<->>0 boundary only: NOTES_CHANGED is posted to the parent (and relayed to
+  // the SW) just when the page crosses from "no notes" to "has notes" or back, so a
+  // running autosave does not spam the badge channel on every save.
+  const hadNotesRef = useRef(false);
+
   // Re-key epoch + in-flight guard (CR-01). `rekeyEpochRef` is a monotonically
   // increasing token bumped on every URL_PUSH that actually changes the key.
   // `isRestoringRef` is true from the moment a re-key is accepted until the new
@@ -172,6 +180,17 @@ export function OverlayApp() {
       };
       await db.notes.put(record);
     });
+
+    // Phase 4 — badge boundary (PERSIST-03, Triggers 2/3). The persisted record's
+    // `elementCount` === `pending.elements.length` (available synchronously), so we
+    // do not wait on the CR-02 transaction above. Post NOTES_CHANGED to the parent
+    // (which relays it to the SW) ONLY when the notes-present state crosses the
+    // 0<->>0 boundary — cheap, and it never spams the badge channel mid-drawing.
+    const has = pending.elements.length > 0;
+    if (has !== hadNotesRef.current) {
+      hadNotesRef.current = has;
+      window.parent?.postMessage({ type: NOTES_CHANGED, hasNotes: has }, '*');
+    }
   }
 
   // Autosave pipeline (RESEARCH Pattern 1): hash-gate, then (re)arm a trailing
@@ -337,6 +356,36 @@ export function OverlayApp() {
       // removed in 03-05; the always-interactive toolbar iframe (toolbar.html) now
       // owns mode display + the toggle. This file only translates the scene on
       // SCROLL_SYNC and re-keys on URL_PUSH.
+
+      // Phase 4 — race-safe CLEAR_PAGE (PERSIST-04, Pitfall 3 / T-04-05). The SW
+      // routes CLEAR_PAGE here (via the content script) ONLY while the overlay is
+      // live, because THIS iframe owns the debounced autosave: a bare SW
+      // db.notes.delete would be clobbered by a pending writePendingSave or the
+      // unmount flush re-`put`ting the on-screen elements. The only race-free order
+      // is: clear the scene (capture suppressed so it stays off the undo stack) ->
+      // reset the hash gate so the now-empty scene is not re-saved -> drop the
+      // pending snapshot + cancel the debounce -> THEN delete the record. Placed
+      // BEFORE the isUrlPush early-return below (CLEAR_PAGE is not a URL_PUSH, so
+      // that guard would otherwise swallow it).
+      if (isClearPage(event.data)) {
+        apiRef.current?.updateScene({
+          elements: [],
+          appState: { viewBackgroundColor: 'transparent' },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+        lastHashRef.current = hashElementsVersion([]);
+        pendingSceneRef.current = null;
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = undefined;
+        if (currentKeyRef.current) void db.notes.delete(currentKeyRef.current);
+        hadNotesRef.current = false;
+        window.parent?.postMessage(
+          { type: NOTES_CHANGED, hasNotes: false },
+          '*',
+        );
+        return;
+      }
+
       if (!isUrlPush(event.data)) return;
 
       const nextKey = event.data.normalizedUrl;
