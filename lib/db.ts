@@ -57,3 +57,13 @@ export class NotesDB extends Dexie {
 
 /** Module-level singleton — instantiated and used only in the iframe overlay context. */
 export const db = new NotesDB();
+
+/** Cheap badge signal (PERSIST-03): true when the URL has a saved record with elements. */
+export async function hasNotes(url: string): Promise<boolean> {
+  return (((await db.notes.get(url))?.elementCount) ?? 0) > 0;
+}
+
+/** One-shot clear-all delete (PERSIST-04). Safe from the SW (single delete, not a burst write). */
+export async function deleteNote(url: string): Promise<void> {
+  await db.notes.delete(url);
+}
