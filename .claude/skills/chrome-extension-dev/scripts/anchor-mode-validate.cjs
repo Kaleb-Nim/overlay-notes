@@ -19,11 +19,25 @@
  *   mode-hotkey-* (MODE-01) — dispatch the Alt+Shift+E combo and assert the overlay
  *                                 mode flips while NO host bubble handler sees the combo
  *                                 (the capture-phase hotkey consumes it — no collision
- *                                 with Gmail/Notion shortcuts).
+ *                                 with Gmail/Notion shortcuts). This scenario legitimately
+ *                                 focuses a host <input> (the no-host-collision proof).
+ *   keyboard-after-draw (MODE-01 / CR-01) — the REAL post-drawing path the old harness
+ *                                 masked: draw a stroke so the Excalidraw canvas/iframe
+ *                                 takes focus, assert the host activeElement IS the overlay
+ *                                 iframe, then press Alt+Shift+E via the real focused path
+ *                                 (NOT a host <input> focus, NOT a synthetic host
+ *                                 document.dispatchEvent) and assert annotate->browse flips
+ *                                 (the overlay iframe forwards REQUEST_MODE_TOGGLE — CR-01).
+ *   toolbar-toggle (MODE-01 bidirectional) — click the REAL <button> inside the toolbar
+ *                                 iframe (toolbar.html) and assert the overlay mode flips
+ *                                 in BOTH directions (annotate->browse AND browse->annotate),
+ *                                 proving the toolbar is reachable in browse mode (its iframe
+ *                                 pointerEvents is always 'auto').
  *   zoom-anchor   (ANCH-01 zoom / Pitfall 3) — repeat the anchor pin-check at 80 / 100 /
  *                                 150% page zoom; assert no devicePixelRatio drift.
- *   mode-indicator(MODE-02) — assert the in-iframe indicator is present and visually
- *                                 distinct (text/glyph) between annotate and browse.
+ *   mode-indicator(MODE-02) — assert the indicator on the TOOLBAR iframe button (the
+ *                                 in-overlay badge was removed in 03-05) is present and
+ *                                 visually distinct (text/glyph) between annotate and browse.
  *
  * HOW IT DRIVES THE EXTENSION (mirrors overlay-validate.cjs verbatim where possible):
  *   - Fresh persistent extension context PER scenario (a crash in one row never aborts
@@ -48,7 +62,8 @@
  * Usage:
  *   node anchor-mode-validate.cjs /abs/path/to/.output/chrome-mv3 [scenario]
  *   scenarios: anchor | browse-gmail | browse-notion | mode-hotkey-gmail |
- *              mode-hotkey-notion | zoom-anchor | mode-indicator | all   (default: all)
+ *              mode-hotkey-notion | keyboard-after-draw | toolbar-toggle |
+ *              zoom-anchor | mode-indicator | all   (default: all)
  * Output: <RESULT_JSON>…</RESULT_JSON> then a markdown matrix on stdout.
  *
  * No production source is modified — this is a validation harness only.
@@ -71,8 +86,14 @@ const SET_MODE_MSG = { type: 'SET_MODE', mode: 'browse' }; // content -> iframe 
 const MODE_COMBO = { altKey: true, shiftKey: true, code: 'KeyE' }; // 03-01 capture-phase hotkey
 const MODE_COMBO_PRESS = 'Alt+Shift+E';
 const OVERLAY_SEL = 'iframe[src*="overlay.html"]';
+// The SECOND, always-interactive toolbar iframe (03-04/03-05). It hosts the single
+// <button> that is BOTH the mode indicator AND the click-to-toggle control. Its
+// pointerEvents is 'auto' in BOTH modes (the overlay iframe goes 'none' in browse),
+// which is what makes the toggle reachable while browsing.
+const TOOLBAR_SEL = 'iframe[src*="toolbar.html"]';
 const MOUNT_SEL = '.excalidraw';
-// The in-iframe mode badge (03-02) renders the literal label 'Annotate' / 'Browse'.
+// The toolbar button (03-05) renders the literal label 'Annotate' / 'Browse' (the
+// in-overlay badge was removed in 03-05, so the indicator now lives on the toolbar).
 const INDICATOR_LABELS = { annotate: 'Annotate', browse: 'Browse' };
 const SCROLL_DELTA = 320;          // host scroll delta for the anchor pin-check (CSS px)
 const ANCHOR_TOL = 22;             // px tolerance on the pin-check (stroke width / AA / rounding)
@@ -103,6 +124,10 @@ const toggle = (sw) => sw.evaluate(async (msg) => {
   await chrome.tabs.sendMessage(tabs[0].id, msg);
 }, TOGGLE_MSG);
 const overlayFrame = async (page) => { const el = await page.$(OVERLAY_SEL); return el ? el.contentFrame() : null; };
+// Reach the toolbar iframe's content frame (mirrors overlayFrame). The toolbar lives
+// in its own toolbar.html iframe; clicking its <button> posts REQUEST_MODE_TOGGLE to
+// the content script, and reading its text/aria-label is the MODE-02 indicator read.
+const toolbarFrame = async (page) => { const el = await page.$(TOOLBAR_SEL); return el ? el.contentFrame() : null; };
 
 function instrument(page) {
   const consoleErrors = [];
@@ -394,6 +419,101 @@ async function hotkeyRow(key, url) {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
+// keyboard-after-draw (MODE-01 / CR-01): drive the REAL post-drawing canvas-focused
+// path the old harness masked. Draw a stroke (drawRect clicks into the canvas, so focus
+// lands inside the overlay iframe), assert the host activeElement IS the overlay iframe,
+// then press Alt+Shift+E via the real focused path — `page.keyboard.press` delivers the
+// keydown to the focused iframe document, where OverlayApp's capture-phase forwarder
+// posts REQUEST_MODE_TOGGLE to the content script (CR-01 fix). Assert pointerEvents flips
+// 'auto' -> 'none'. CRITICAL: this scenario must NOT focus a host <input> and must NOT
+// call host document.dispatchEvent — those bypass canvas focus and are exactly how the
+// old harness masked CR-01. A regression of CR-01 makes this FAIL (mode stays annotate).
+async function postDrawKeyboardToggleRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, 'https://example.com', sink);
+      // Overlay-on starts in annotate (pointerEvents:'auto'); confirm without any
+      // synthetic dispatch (do NOT use the ensureMode host-dispatch fallback here).
+      const peStart = await pointerEventsOf(page);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
+      // Draw a stroke — drawRect clicks into the canvas first, so the Excalidraw
+      // canvas (inside the overlay iframe) takes focus, exactly like a real user.
+      const drewInk = await drawRect(page, frame, cx - 80, cy - 40, cx + 80, cy + 40);
+      // Assert focus actually landed in the overlay iframe (the precondition CR-01
+      // is about: a keydown now originates INSIDE the iframe document).
+      const active = await page.evaluate(() => {
+        const el = document.activeElement;
+        return el ? { tag: el.tagName, src: el.getAttribute ? (el.getAttribute('src') || '') : '' } : { tag: null, src: '' };
+      });
+      const activeElementWasOverlayIframe = active.tag === 'IFRAME' && active.src.includes('overlay.html');
+      const pointerEventsBefore = await pointerEventsOf(page);
+      // REAL focused path: CDP delivers this to the focused iframe — NO host <input>
+      // focus, NO host document.dispatchEvent (the masked path is deliberately absent).
+      await page.bringToFront().catch(() => {});
+      await page.keyboard.press(MODE_COMBO_PRESS).catch(() => {});
+      await page.waitForTimeout(250);
+      const pointerEventsAfter = await pointerEventsOf(page);
+      results['keyboard-after-draw'] = {
+        url: 'https://example.com', drewInk, pointerEventsAtOverlayOn: peStart,
+        activeElement: active, activeElementWasOverlayIframe,
+        pointerEventsBefore, pointerEventsAfter,
+        // The gap-closure verdict: the mode flipped annotate->browse AFTER the canvas
+        // took focus, driven by the real focused-canvas keyboard path (CR-01 closed).
+        toggledAfterCanvasFocus: pointerEventsBefore === 'auto' && pointerEventsAfter === 'none',
+        consoleErrorCount: (sink.consoleErrors || []).length,
+        consoleErrors: (sink.consoleErrors || []).slice(0, 5),
+      };
+    })(), 110000, 'keyboard-after-draw');
+  } catch (e) { results['keyboard-after-draw'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
+// toolbar-toggle (MODE-01 bidirectional): click the REAL <button> inside the toolbar
+// iframe and assert the OVERLAY iframe's mode flips in BOTH directions. The toolbar
+// iframe's pointerEvents is 'auto' in both modes, so the SECOND click (while the overlay
+// is pointerEvents:'none' in browse) must still reach the button — proving the toggle is
+// reachable in browse mode. A regression (toolbar unreachable / not wired) FAILS this.
+async function toolbarClickToggleRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page } = await overlayOn(env.ctx, env.sw, 'https://example.com', sink);
+      const tf = await toolbarFrame(page);
+      const reachedToolbar = !!tf;
+      let pe0 = null, peAfterClick1 = null, peAfterClick2 = null;
+      if (tf) {
+        await tf.waitForSelector('button', { timeout: 10000 }).catch(() => {});
+        pe0 = await pointerEventsOf(page);
+        // Click 1: annotate -> browse (real DOM click posts REQUEST_MODE_TOGGLE).
+        await tf.locator('button').click({ timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        peAfterClick1 = await pointerEventsOf(page);
+        // Click 2: browse -> annotate. The overlay is now pointerEvents:'none', but the
+        // toolbar iframe stays 'auto', so this click still lands — the bidirectional proof.
+        await tf.locator('button').click({ timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        peAfterClick2 = await pointerEventsOf(page);
+      }
+      const annotateToBrowse = pe0 === 'auto' && peAfterClick1 === 'none';
+      const browseToAnnotate = peAfterClick1 === 'none' && peAfterClick2 === 'auto';
+      results['toolbar-toggle'] = {
+        url: 'https://example.com', reachedToolbar,
+        pe0, peAfterClick1, peAfterClick2,
+        annotateToBrowse, browseToAnnotate,
+        bidirectional: annotateToBrowse && browseToAnnotate,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 110000, 'toolbar-toggle');
+  } catch (e) { results['toolbar-toggle'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
 // zoom-anchor (ANCH-01 zoom / Pitfall 3): repeat the pin-check at 80/100/150% page zoom.
 // CSS `zoom` on the host root is the scriptable proxy for Ctrl+/- page zoom (both scale
 // layout in CSS px and feed the same CSS-px window.scrollY the bridge reads — there is
@@ -440,27 +560,41 @@ async function zoomAnchorRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// mode-indicator (MODE-02): assert the in-iframe badge shows 'Annotate' in annotate mode
-// and 'Browse' in browse mode (present + visually distinct in BOTH modes).
+// mode-indicator (MODE-02): assert the TOOLBAR iframe button shows 'Annotate' in annotate
+// mode and 'Browse' in browse mode (present + visually distinct in BOTH modes). The badge
+// inside the overlay iframe was removed in 03-05, so the indicator now lives on the toolbar
+// button (its visible text + aria-label). The mode is switched via the REAL toolbar click
+// (not the masked host dispatch), so this row also re-exercises the live SET_MODE sync.
 async function indicatorRow() {
   let env;
   try {
     env = await launch();
     await withTimeout((async () => {
       const sink = {};
-      const { page, frame } = await overlayOn(env.ctx, env.sw, 'https://example.com', sink);
-      const readBadge = async () => frame.evaluate((labels) => {
-        const txt = (document.body.innerText || '');
-        return { hasAnnotate: txt.includes(labels.annotate), hasBrowse: txt.includes(labels.browse) };
+      const { page } = await overlayOn(env.ctx, env.sw, 'https://example.com', sink);
+      const tf = await toolbarFrame(page);
+      if (!tf) { results['mode-indicator'] = { url: 'https://example.com', error: 'toolbar iframe not found', distinct: false }; return; }
+      await tf.waitForSelector('button', { timeout: 10000 }).catch(() => {});
+      // Read the indicator off the toolbar button: its visible text AND its action+state
+      // aria-label both encode the current mode.
+      const readBadge = async () => tf.evaluate((labels) => {
+        const btn = document.querySelector('button');
+        const txt = btn ? (btn.innerText || btn.textContent || '') : '';
+        const aria = btn ? (btn.getAttribute('aria-label') || '') : '';
+        return {
+          hasAnnotate: txt.includes(labels.annotate),
+          hasBrowse: txt.includes(labels.browse),
+          ariaLabel: aria, text: txt.trim(),
+        };
       }, INDICATOR_LABELS);
-      await ensureMode(page, 'annotate');
       await page.waitForTimeout(150);
       const annotate = await readBadge();
-      await ensureMode(page, 'browse');
-      await page.waitForTimeout(200);
+      // Flip to browse via the real toolbar click (REQUEST_MODE_TOGGLE -> SET_MODE sync).
+      await tf.locator('button').click({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(250);
       const browse = await readBadge();
       results['mode-indicator'] = {
-        url: 'https://example.com',
+        url: 'https://example.com', source: 'toolbar.html button',
         annotateBadge: annotate, browseBadge: browse,
         presentInAnnotate: annotate.hasAnnotate && !annotate.hasBrowse,
         presentInBrowse: browse.hasBrowse && !browse.hasAnnotate,
@@ -477,6 +611,7 @@ function pf(b) { return b === true ? 'PASS' : b === false ? 'FAIL' : '—'; }
 function printMatrix() {
   const a = results.anchor || {}, bg = results['browse-gmail'] || {}, bn = results['browse-notion'] || {};
   const hg = results['mode-hotkey-gmail'] || {}, hn = results['mode-hotkey-notion'] || {};
+  const kad = results['keyboard-after-draw'] || {}, tt = results['toolbar-toggle'] || {};
   const z = results['zoom-anchor'] || {}, mi = results['mode-indicator'] || {};
   const browsePF = (b) => b.enteredBrowse && b.clickPassedThrough && b.wheelPassedThrough && b.textSelectionPassedThrough && b.drawingsStillVisible;
   const rows = {
@@ -487,8 +622,10 @@ function printMatrix() {
     'wheel-passthrough / Landmine-1': (bg.wheelPassedThrough && bn.wheelPassedThrough),
     'mode-hotkey gmail no-collision (MODE-01)': hg.modeFlipped && hg.noHostCollision,
     'mode-hotkey notion no-collision (MODE-01)': hn.modeFlipped && hn.noHostCollision,
+    'keyboard-after-draw (CR-01 / MODE-01)': kad.toggledAfterCanvasFocus,
+    'toolbar-toggle bidirectional (MODE-01)': tt.bidirectional,
     'zoom-anchor 80/100/150% (ANCH-01)': z.allZoomsPinned,
-    'mode-indicator distinct (MODE-02)': mi.distinct,
+    'mode-indicator distinct (MODE-02, toolbar)': mi.distinct,
   };
   console.log('\n### Phase-3 Anchor / Mode Validation Matrix\n');
   console.log('| Row | Result |');
@@ -514,6 +651,8 @@ function printMatrix() {
     'browse-notion': () => browseRow('browse-notion', NOTION_URL),
     'mode-hotkey-gmail': () => hotkeyRow('mode-hotkey-gmail', GMAIL_URL),
     'mode-hotkey-notion': () => hotkeyRow('mode-hotkey-notion', NOTION_URL),
+    'keyboard-after-draw': () => postDrawKeyboardToggleRow(),
+    'toolbar-toggle': () => toolbarClickToggleRow(),
     'zoom-anchor': () => zoomAnchorRow(),
     'mode-indicator': () => indicatorRow(),
   };
