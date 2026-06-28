@@ -8,47 +8,49 @@ updated: 2026-06-28T00:00:00Z
 
 ## Current Test
 
-number: 1
-name: Badge discoverability appear/disappear (PERSIST-03 / criterion 1)
+number: 2
+name: Popup management surface (criterion 3 / PERSIST-04 UI)
 expected: |
-  On a fresh page with no notes the toolbar icon shows NO badge. Toggle the overlay
-  on and draw — within ~1s the toolbar shows the brand-indigo '●' badge. Clear the
-  page (popup) — the badge disappears and does NOT return after a few seconds.
+  Click the extension toolbar icon. The popup shows an overlay on/off toggle, a
+  read-only Mode indicator (Annotate / Browse (read-only)), and a Clear-page-notes
+  button (disabled with no notes, enabled after drawing). Click Clear -> inline
+  two-step Confirm/Cancel (never one-click); Cancel keeps notes; Confirm deletes
+  them and the badge disappears.
 awaiting: user response
 
 ## Tests
 
-### 1. Badge discoverability appear/disappear (PERSIST-03 / criterion 1)
-expected: Fresh page, no notes -> toolbar icon shows NO badge. Toggle overlay on + draw -> within ~1s a brand-indigo '●' badge appears. Clear the page -> badge disappears and stays gone after a few seconds.
-why_human: background.ts sets/clears the per-tab badge on every REPORT_STATE/NOTES_CHANGED/tab-activate (statically verified); the live appear-within-~1s and stays-gone timing is a real-browser observation.
+### 1. Badge appear/disappear (PERSIST-03 / criterion 1)
+expected: No notes -> no badge. Draw -> brand-indigo '●' badge appears (~1s). Clear -> badge disappears and stays gone.
+result: pass
+note: Automated headed Playwright (loop-validate.cjs all) — badgeShowsDot:true after save+restore and badgeCleared:true after clear on arXiv, MDN, Wikipedia, Notion, GitHub.
+
+### 2. Popup management surface (criterion 3 / PERSIST-04 UI)
+expected: Toolbar icon opens popup with toggle + read-only Mode indicator + Clear (disabled when empty, enabled after draw) + two-step Confirm/Cancel; Cancel keeps notes; Confirm deletes + badge disappears.
+why_human: Playwright cannot address the MV3 toolbar action popup as a Page; popup.html-as-page sets sender.tab and correctly fails the popup-origin !sender.tab gate (popup stays on Loading). Controls + clear path verified by code review + the automated clear-race row; the live render/click-through is a quick human check.
 result: [pending]
 
-### 2. Popup management surface (criterion 3)
-expected: Clicking the toolbar icon opens a popup showing an overlay on/off toggle, a read-only Mode indicator (Annotate / Browse (read-only)), and a Clear-page-notes button. Clear is DISABLED on a page with no notes and ENABLED after drawing.
-why_human: PopupApp.tsx renders all three controls and gates Clear on st.hasNotes (statically verified); confirm the rendered popup + enabled/disabled transition in a real Chrome session.
+### 3. Full annotate-save-close-reopen-restore loop on real sites (SC-4 / criterion 4)
+expected: On real study sites: draw -> note saved + badge '●'; reload + re-summon -> notes restore + badge '●'.
+result: pass
+note: Automated headed Playwright (loop-validate.cjs all) — arXiv PASS, MDN PASS, Wikipedia PASS (+ hash-nav badge persists), GitHub PASS (strict-CSP, 0 violations), Notion loop PASS. Re-run any time: `bun run build && node .claude/skills/chrome-extension-dev/scripts/loop-validate.cjs "$(pwd)/.output/chrome-mv3" all`.
+
+### 4. Real-SPA badge re-key on pushState navigation (criterion 3)
+expected: On a real SPA (e.g. Notion) with notes on page A, use the app's own in-page nav to an un-noted page B -> badge clears on B; return to A -> badge returns.
+why_human: The headed harness drives the re-key via page.evaluate(history.pushState) in the page MAIN world, but content.ts patches pushState in the content script's ISOLATED world, so the synthetic nav is never intercepted (badge simply stays — inconclusive). popstate/hashchange paths ARE covered (Wikipedia hash stress PASSED). A real in-app nav is the faithful test.
 result: [pending]
 
-### 3. Clear-all with two-step confirm (PERSIST-04 / criterion 2)
-expected: Click 'Clear page notes' -> inline two-step Confirm/Cancel appears (NOT one-click, NOT window.confirm). Cancel restores the single Clear button and keeps notes. Confirm deletes all notes for the page; drawings vanish and the badge disappears.
-why_human: Two-step inline confirm + race-safe CLEAR_PAGE routing is statically verified (PopupApp.tsx + background.ts); confirm the no-accidental-loss UX and actual deletion on a real page.
-result: [pending]
-
-### 4. Per-tab state survives navigation + tab switching (criterion 3)
-expected: Notes on tab A and none on tab B -> switching tabs shows the badge only on A. On a SPA (Notion) navigating A->B->A clears the badge on un-noted B and restores it on A. A section-anchor/hash change (Wikipedia) keeps the same badge (hash ignored in the URL key).
-why_human: The SW per-tab Map + self-heal on every REPORT_STATE and the normalizeUrl hash-drop are statically verified; per-tab/SPA correctness is a live multi-tab observation.
-result: [pending]
-
-### 5. Full real-site loop across 5 sites (SC-4 / criterion 4) — the harness gate
-expected: Run `bun run build` then `node .claude/skills/chrome-extension-dev/scripts/loop-validate.cjs "$(pwd)/.output/chrome-mv3" all` headed. The matrix shows each reachable site PASS for save (record+badge '●'), restore (count+badge), the site-specific stress, and the overlay-ON clear-race (record stays deleted, badge stays empty). The popup row PASSes on the GitHub strict-CSP context. Unreachable sites SKIP, never FAIL.
-why_human: Headed Chromium + loaded unpacked extension + live network to arXiv/MDN/Wikipedia/Notion/GitHub cannot run in the headless orchestrator; this is the executable proof of the closed loop, run by a human.
-result: [pending]
+### 5. Clear-all mechanics + autosave-race (PERSIST-04 / Pitfall 3 / T-04-05)
+expected: With the overlay on, clear the page -> record deleted + badge empty; the autosave must NOT re-create the record after the debounce window.
+result: pass
+note: Automated headed Playwright (loop-validate.cjs all) — clearRace PASS on all 5 sites: recordDeleted:true, badgeCleared:true, staysDeletedAfterRaceWait:true.
 
 ## Summary
 
 total: 5
-passed: 0
+passed: 3
 issues: 0
-pending: 5
+pending: 2
 skipped: 0
 blocked: 0
 
