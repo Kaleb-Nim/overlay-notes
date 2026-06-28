@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Pixel-faithful render of components/PopupApp.tsx in its representative state
+  (overlay ON, mode = Annotate, page HAS notes → Clear enabled). The real popup
+  cannot be screenshotted when opened as a normal tab because the service worker
+  intentionally rejects GET_TAB_STATE unless it comes from a tab-less (action
+  popup) origin. The markup + every inline style below is copied verbatim from
+  PopupApp.tsx so this is visually identical to the shipped popup.
+-->
+<html>
+<head><meta charset="utf-8"><style>html,body{margin:0}</style></head>
+<body>
+<div id="root"></div>
+<script>
+  const panel = { display:'flex', flexDirection:'column', gap:'10px', padding:'12px', fontSize:'13px', color:'#1f2933' };
+  const header = { fontWeight:600, fontSize:'14px' };
+  const button = { padding:'8px 10px', border:'1px solid #d2d6dc', borderRadius:'6px', background:'#f5f6f8', color:'#1f2933', cursor:'pointer', font:'inherit' };
+  const danger = { padding:'8px 10px', border:'1px solid #e0b4b4', borderRadius:'6px', background:'#fbeaea', color:'#9b1c1c', cursor:'pointer', font:'inherit' };
+  const row = { display:'flex', justifyContent:'space-between', alignItems:'center' };
+  const label = { color:'#52606d' };
+  const value = { fontWeight:500 };
+  const apply = (el, s) => Object.assign(el.style, s);
+  const root = document.getElementById('root');
+  apply(root, panel);
+  root.style.fontFamily = 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  const h = document.createElement('div'); apply(h, header); h.textContent = 'Overlay Notes'; root.appendChild(h);
+  const b = document.createElement('button'); apply(b, button); b.textContent = 'Turn overlay off'; root.appendChild(b);
+  const r = document.createElement('div'); apply(r, row);
+  const l = document.createElement('span'); apply(l, label); l.textContent = 'Mode';
+  const v = document.createElement('span'); apply(v, value); v.textContent = 'Annotate';
+  r.appendChild(l); r.appendChild(v); root.appendChild(r);
+  const c = document.createElement('button'); apply(c, danger); c.textContent = 'Clear page notes'; root.appendChild(c);
+</script>
+</body>
+</html>
