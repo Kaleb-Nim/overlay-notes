@@ -188,3 +188,166 @@ export function isRequestModeToggle(
     (msg as { type?: unknown }).type === REQUEST_MODE_TOGGLE
   );
 }
+
+/**
+ * Phase 4 adds the per-tab badge + popup loop. REPORT_STATE is the content
+ * script -> service worker snapshot the SW folds into its per-tab state Map: the
+ * normalized page URL (the badge/DB key), whether the overlay is currently on,
+ * and the active mode. It crosses the host-JS-world -> SW trust boundary, so a
+ * hostile host page sharing the content script's world can attempt to forge it.
+ *
+ * `isReportState` is therefore PAYLOAD-validating (mirrors isUrlPush / isSetMode,
+ * not the shape-only TOGGLE_OVERLAY guard): it checks the string URL, the boolean
+ * overlay flag, AND the mode literal (reusing the isSetMode mode-literal pattern).
+ * This is the V5 input-validation control that mitigates T-04-01 — a malformed
+ * forged REPORT_STATE is rejected outright; the worst valid-shaped forgery is a
+ * cosmetic wrong badge on the forging tab only.
+ */
+export const REPORT_STATE = 'REPORT_STATE' as const;
+
+export interface ReportStateMessage {
+  type: typeof REPORT_STATE;
+  normalizedUrl: string;
+  overlayOn: boolean;
+  mode: 'annotate' | 'browse';
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * REPORT_STATE AND whose `normalizedUrl` is a string, `overlayOn` is a boolean,
+ * and `mode` is one of the two allowed literals. The full payload check is the
+ * V5 input-validation control for the content-script -> SW badge snapshot
+ * (mitigates T-04-01).
+ */
+export function isReportState(msg: unknown): msg is ReportStateMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === REPORT_STATE &&
+    typeof (msg as { normalizedUrl?: unknown }).normalizedUrl === 'string' &&
+    typeof (msg as { overlayOn?: unknown }).overlayOn === 'boolean' &&
+    ((msg as { mode?: unknown }).mode === 'annotate' ||
+      (msg as { mode?: unknown }).mode === 'browse')
+  );
+}
+
+/**
+ * NOTES_CHANGED: posted by the overlay iframe when the page's note count crosses
+ * the 0 <-> >0 boundary, relayed by the content script to the service worker so
+ * the SW can re-assert the badge dot. Like REPORT_STATE it ultimately crosses
+ * into the SW, so the boolean payload is validated.
+ *
+ * `isNotesChanged` is PAYLOAD-validating (checks `typeof hasNotes === 'boolean'`):
+ * the V5 input-validation control that mitigates T-04-01 for the badge-transition
+ * signal — a malformed forged NOTES_CHANGED is rejected before it can flip a badge.
+ */
+export const NOTES_CHANGED = 'NOTES_CHANGED' as const;
+
+export interface NotesChangedMessage {
+  type: typeof NOTES_CHANGED;
+  hasNotes: boolean;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * NOTES_CHANGED AND whose `hasNotes` is a boolean. The boolean-payload check is
+ * the V5 input-validation control for the badge-transition signal crossing into
+ * the service worker (mitigates T-04-01).
+ */
+export function isNotesChanged(msg: unknown): msg is NotesChangedMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === NOTES_CHANGED &&
+    typeof (msg as { hasNotes?: unknown }).hasNotes === 'boolean'
+  );
+}
+
+/**
+ * GET_TAB_STATE: the popup (extension origin) -> service worker request for the
+ * active tab's current snapshot, answered with a `TabStateView`. It carries no
+ * payload — the request itself is the whole signal — so the guard is SHAPE-ONLY
+ * (mirrors isToggleOverlay / isOverlayReady). The SW additionally pairs it with a
+ * popup-origin (`!sender.tab`) sender check in Wave 2.
+ */
+export const GET_TAB_STATE = 'GET_TAB_STATE' as const;
+
+export interface GetTabStateMessage {
+  type: typeof GET_TAB_STATE;
+}
+
+/**
+ * Type guard for the popup->SW tab-state request. Shape-only check (no payload).
+ */
+export function isGetTabState(msg: unknown): msg is GetTabStateMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === GET_TAB_STATE
+  );
+}
+
+/**
+ * TOGGLE_OVERLAY_FROM_POPUP: the popup (extension origin) -> service worker
+ * request to toggle the overlay on the active tab. Per OD-4 this is a DISTINCT
+ * message from TOGGLE_OVERLAY (the SW->content relay) so the SW can audit the
+ * popup origin separately from the icon/command path. It carries no payload, so
+ * the guard is SHAPE-ONLY (mirrors isToggleOverlay / isOverlayReady); the SW
+ * pairs it with a popup-origin (`!sender.tab`) sender check in Wave 2.
+ */
+export const TOGGLE_OVERLAY_FROM_POPUP = 'TOGGLE_OVERLAY_FROM_POPUP' as const;
+
+export interface ToggleOverlayFromPopupMessage {
+  type: typeof TOGGLE_OVERLAY_FROM_POPUP;
+}
+
+/**
+ * Type guard for the popup->SW overlay-toggle request. Shape-only check (no payload).
+ */
+export function isToggleOverlayFromPopup(
+  msg: unknown,
+): msg is ToggleOverlayFromPopupMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === TOGGLE_OVERLAY_FROM_POPUP
+  );
+}
+
+/**
+ * CLEAR_PAGE: the popup (extension origin) -> service worker request to clear the
+ * active page's saved notes. It carries no payload, so the guard is SHAPE-ONLY
+ * (mirrors isToggleOverlay / isOverlayReady). `isClearPage` is the shape gate the
+ * SW pairs with a popup-origin (`!sender.tab`) sender check in Wave 2 (mitigates
+ * T-04-02): a host page cannot originate a popup-authenticated CLEAR_PAGE.
+ */
+export const CLEAR_PAGE = 'CLEAR_PAGE' as const;
+
+export interface ClearPageMessage {
+  type: typeof CLEAR_PAGE;
+}
+
+/**
+ * Type guard for the popup->SW clear-page request. Shape-only check (no payload).
+ */
+export function isClearPage(msg: unknown): msg is ClearPageMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === CLEAR_PAGE
+  );
+}
+
+/**
+ * TabStateView: the shared, typed reply shape for GET_TAB_STATE. Declared here
+ * (the pure types/guards module) so the popup (PopupApp.tsx) and the service
+ * worker (background.ts) agree on one contract for the per-tab snapshot the popup
+ * renders. `normalizedUrl` is nullable to model the "no active/keyable tab" /
+ * still-loading case.
+ */
+export interface TabStateView {
+  normalizedUrl: string | null;
+  hasNotes: boolean;
+  overlayOn: boolean;
+  mode: 'annotate' | 'browse';
+}
