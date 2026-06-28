@@ -237,13 +237,301 @@ async function readExtDbRecord(frame, key) {
   }, { dbName: DB_NAME, store: STORE, key });
 }
 
-// ── run() is implemented in Task 2 (per-site loop + badge + popup + clear-race) ──
+// ── The full per-site loop + badge assertions ────────────────────────────────
+// For `siteName`/`siteUrl` assert, all as one results.<site> row (PASS/FAIL/SKIPPED):
+//   LOOP   : goto -> overlayOn -> draw -> wait > debounce -> record found (>=1) AND
+//            badge == dot ; then reload -> overlayOn -> record restores same count AND
+//            badge still dot.
+//   STRESS : per-site — wikipedia section-anchor (badge persists, same key); notion
+//            SPA re-key A->B->A (badge clears on B, returns on A); github strict-CSP
+//            (no CSP violations in console).
+//   CLEAR  : overlay-ON CLEAR_PAGE via the SW -> wait > debounce -> record DELETED AND
+//            badge empty ; a SECOND wait re-checks it stays deleted (the clear-race).
+// An unreachable site is SKIPPED (network error captured) — never FAIL.
+async function runSiteLoop(env, siteName, siteUrl) {
+  const { ctx, sw } = env;
+  const page = await ctx.newPage();
+  const consoleErrors = [];
+  const cspViolations = [];
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const t = m.text().slice(0, 200);
+    consoleErrors.push(t);
+    if (/content security policy|csp/i.test(t)) cspViolations.push(t);
+  });
+  page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message.slice(0, 160)));
+
+  const row = { status: 'FAIL', site: siteName, url: siteUrl, steps: {} };
+  try {
+    // Navigate. A network failure here -> SKIPPED (transient outage, not a regression).
+    try {
+      await withTimeout(page.goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }), 50000, `${siteName}:goto`);
+    } catch (navErr) {
+      row.status = 'SKIPPED';
+      row.reason = 'unreachable: ' + String(navErr && navErr.message || navErr).slice(0, 160);
+      await page.close().catch(() => {});
+      results[siteName] = row;
+      return row;
+    }
+    await page.bringToFront().catch(() => {});
+    await page.waitForTimeout(700);
+
+    // Robust key: derive from the page's ACTUAL location after any redirects.
+    const actualHref = await page.evaluate(() => location.href);
+    const key = normalizeKey(actualHref);
+    row.key = key;
+    const tabId = await activeTabId(sw);
+
+    // ── LOOP: save ───────────────────────────────────────────────────────────
+    const frame = await overlayOn(page, sw);
+    await drawRectangle(page, frame);
+    await sleep(DEBOUNCE_MS + 700);
+    const savedRec = await readExtDbRecord(frame, key);
+    const badgeAfterSave = await readBadge(sw, tabId);
+    const savedCount = savedRec.found ? (savedRec.sceneElementCount ?? savedRec.elementCount) : 0;
+    row.steps.save = {
+      recordFound: savedRec.found === true,
+      elementCount: savedCount,
+      badge: badgeAfterSave,
+      badgeShowsDot: badgeAfterSave === BADGE_DOT,
+    };
+
+    // ── LOOP: reload -> restore ────────────────────────────────────────────────
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForTimeout(800);
+    const frame2 = await overlayOn(page, sw);
+    await sleep(900);
+    const restoredRec = await readExtDbRecord(frame2, key);
+    const badgeAfterReload = await readBadge(sw, tabId);
+    const restoredCount = restoredRec.found ? (restoredRec.sceneElementCount ?? restoredRec.elementCount) : 0;
+    row.steps.restore = {
+      recordFound: restoredRec.found === true,
+      elementCount: restoredCount,
+      countMatches: restoredCount === savedCount && savedCount >= 1,
+      badge: badgeAfterReload,
+      badgeShowsDot: badgeAfterReload === BADGE_DOT,
+    };
+
+    // ── STRESS (site-specific) ────────────────────────────────────────────────
+    if (siteName === 'wikipedia') {
+      // Section anchor: the hash is dropped by normalizeUrl, so the KEY is unchanged
+      // and the badge must persist (Pitfall 5 — must not stick-clear or wrongly clear).
+      await page.evaluate(() => { location.hash = '#History'; });
+      await sleep(900);
+      const badgeAtAnchor = await readBadge(sw, tabId);
+      const recAtAnchor = await readExtDbRecord(frame2, key);
+      row.steps.stress = {
+        kind: 'section-anchor',
+        sameKey: recAtAnchor.recordKey === key,
+        badge: badgeAtAnchor,
+        badgePersists: badgeAtAnchor === BADGE_DOT,
+      };
+    } else if (siteName === 'notion') {
+      // SPA re-key: history.pushState A->B (un-noted) clears the badge; back to A
+      // restores it + the dot (trigger 5). The content script's history monkeypatch
+      // re-keys on pushState — same mechanism a real in-app nav fires.
+      const bHref = new URL(actualHref);
+      bHref.pathname = (bHref.pathname.replace(/\/+$/, '') || '') + '/loop-validate-unnoted-' + Date.now();
+      const keyB = normalizeKey(bHref.toString());
+      await page.evaluate((p) => { history.pushState({}, '', p); }, bHref.pathname + bHref.search);
+      await sleep(900);
+      const badgeOnB = await readBadge(sw, tabId);
+      const recB = await readExtDbRecord(frame2, keyB);
+      // Back to A.
+      await page.evaluate((p) => { history.pushState({}, '', p); }, new URL(actualHref).pathname + new URL(actualHref).search);
+      await sleep(900);
+      const badgeBackOnA = await readBadge(sw, tabId);
+      const recBackA = await readExtDbRecord(frame2, key);
+      row.steps.stress = {
+        kind: 'spa-rekey',
+        toKey: keyB,
+        bHadNoRecord: recB.found === false,
+        badgeClearedOnB: badgeOnB === '',
+        badgeReturnedOnA: badgeBackOnA === BADGE_DOT,
+        aRestoredOnReturn: recBackA.found === true && (recBackA.sceneElementCount ?? recBackA.elementCount) >= 1,
+      };
+    } else if (siteName === 'github') {
+      // Strict-CSP gate (A3 / T-04-04): the overlay + DB worked above under GitHub's
+      // strict CSP; assert no CSP violation surfaced in the host console.
+      row.steps.stress = {
+        kind: 'strict-csp',
+        cspViolationCount: cspViolations.length,
+        noCspViolations: cspViolations.length === 0,
+        cspViolations: cspViolations.slice(0, 4),
+      };
+    }
+
+    // ── CLEAR (overlay ON -> race-safe iframe path) + clear-race ───────────────
+    await clearViaSw(sw);                       // CLEAR_PAGE; overlayOn -> SW routes to the iframe
+    await sleep(DEBOUNCE_MS + 700);
+    const clearedRec = await readExtDbRecord(frame2, key);
+    const badgeAfterClear = await readBadge(sw, tabId);
+    // Second wait: prove the autosave debounce / unmount flush did NOT re-create it.
+    await sleep(DEBOUNCE_MS + 700);
+    const recAfterRaceWait = await readExtDbRecord(frame2, key);
+    const badgeAfterRaceWait = await readBadge(sw, tabId);
+    const raceHeld = clearedRec.found === false && recAfterRaceWait.found === false &&
+      badgeAfterClear === '' && badgeAfterRaceWait === '';
+    row.steps.clear = {
+      recordDeleted: clearedRec.found === false,
+      badge: badgeAfterClear,
+      badgeCleared: badgeAfterClear === '',
+      staysDeletedAfterRaceWait: recAfterRaceWait.found === false,
+      badgeStaysEmpty: badgeAfterRaceWait === '',
+      raceHeld,
+    };
+
+    await overlayOff(page, sw);
+
+    // Roll the per-step verdicts up into the row status.
+    const s = row.steps;
+    const pass =
+      s.save.recordFound && s.save.elementCount >= 1 && s.save.badgeShowsDot &&
+      s.restore.recordFound && s.restore.countMatches && s.restore.badgeShowsDot &&
+      s.clear.recordDeleted && s.clear.badgeCleared && s.clear.raceHeld &&
+      (!s.stress || stressPass(siteName, s.stress));
+    row.status = pass ? 'PASS' : 'FAIL';
+    row.consoleErrorCount = consoleErrors.length;
+  } catch (e) {
+    row.status = 'FAIL';
+    row.error = String(e && e.message || e);
+  } finally {
+    await page.close().catch(() => {});
+  }
+  results[siteName] = row;
+  return row;
+}
+
+function stressPass(siteName, st) {
+  if (siteName === 'wikipedia') return st.sameKey && st.badgePersists;
+  if (siteName === 'notion') return st.bHadNoRecord && st.badgeClearedOnB && st.badgeReturnedOnA && st.aRestoredOnReturn;
+  if (siteName === 'github') return st.noCspViolations;
+  return true;
+}
+
+// ── Popup render / toggle / clear assertions (PERSIST-04 / criterion 3) ──────
+// Run once, on a strict-CSP context (GitHub) so the popup is also proven under CSP.
+// Asserts: toggle control present; mode indicator text present; Clear DISABLED when
+// the active tab has no notes; Clear ENABLED after a draw; clicking Clear shows the
+// two-step Confirm/Cancel (NOT a one-click delete); Cancel leaves the record intact.
+async function popupAssertions(env, siteName) {
+  const { ctx, sw } = env;
+  const out = { status: 'FAIL', site: siteName, checks: {} };
+  let page, popup;
+  try {
+    const siteUrl = SITES[siteName].url;
+    page = await ctx.newPage();
+    try {
+      await withTimeout(page.goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }), 50000, 'popup:goto');
+    } catch (navErr) {
+      out.status = 'SKIPPED';
+      out.reason = 'unreachable: ' + String(navErr && navErr.message || navErr).slice(0, 160);
+      results.popup = out;
+      return out;
+    }
+    await page.bringToFront().catch(() => {});
+    await page.waitForTimeout(700);
+    const actualHref = await page.evaluate(() => location.href);
+    const key = normalizeKey(actualHref);
+
+    // 1) DISABLED-when-no-notes: open the popup BEFORE drawing. The popup tab is now
+    //    active and has no Map entry -> GET_TAB_STATE returns the neutral default
+    //    (hasNotes:false) -> the Clear button renders disabled.
+    popup = await openPopup(ctx, env.__extId);
+    await popup.waitForTimeout(500);
+    const togglePresent = await popup.locator('button', { hasText: /Turn overlay (on|off)/ }).count();
+    const modeText = await popup.locator('#root').innerText().catch(() => '');
+    const clearBtnFresh = popup.locator('button', { hasText: 'Clear page notes' });
+    const clearDisabledFresh = (await clearBtnFresh.count()) > 0 ? await clearBtnFresh.isDisabled() : null;
+    out.checks.togglePresent = togglePresent > 0;
+    out.checks.modeIndicatorPresent = /Mode/.test(modeText) && /(Annotate|Browse)/.test(modeText);
+    out.checks.clearDisabledWhenNoNotes = clearDisabledFresh === true;
+
+    // 2) ENABLED-after-draw: draw on the site, then re-activate the site tab and
+    //    reload the popup so GET_TAB_STATE resolves the NOTED active tab (hasNotes:true).
+    await page.bringToFront();
+    const frame = await overlayOn(page, sw);
+    await drawRectangle(page, frame);
+    await sleep(DEBOUNCE_MS + 700);
+    const drewRec = await readExtDbRecord(frame, key);
+    await page.bringToFront();                       // site tab is the active tab the SW resolves
+    await popup.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+    await popup.waitForSelector('#root button', { timeout: 8000 }).catch(() => {});
+    await popup.waitForTimeout(400);
+    const clearBtnNoted = popup.locator('button', { hasText: 'Clear page notes' });
+    const clearEnabledAfterDraw = (await clearBtnNoted.count()) > 0 ? !(await clearBtnNoted.isDisabled()) : false;
+    out.checks.clearEnabledAfterDraw = clearEnabledAfterDraw;
+
+    // 3) TWO-STEP confirm: clicking Clear must reveal Confirm + Cancel (no one-click
+    //    destructive delete). Cancel must restore the single Clear button and LEAVE
+    //    the record intact (no deletion happened).
+    if (clearEnabledAfterDraw) {
+      await clearBtnNoted.click();
+      await popup.waitForTimeout(250);
+      const confirmCount = await popup.locator('button', { hasText: 'Confirm' }).count();
+      const cancelCount = await popup.locator('button', { hasText: 'Cancel' }).count();
+      const promptShown = /Delete all notes for this page\?/.test(await popup.locator('#root').innerText().catch(() => ''));
+      const clearGoneWhileConfirming = (await popup.locator('button', { hasText: 'Clear page notes' }).count()) === 0;
+      out.checks.twoStepConfirm = confirmCount === 1 && cancelCount === 1 && promptShown && clearGoneWhileConfirming;
+      // Cancel -> back to single Clear button, record still present (no one-click loss).
+      await popup.locator('button', { hasText: 'Cancel' }).click();
+      await popup.waitForTimeout(250);
+      const clearBackAfterCancel = (await popup.locator('button', { hasText: 'Clear page notes' }).count()) > 0;
+      const recAfterCancel = await readExtDbRecord(frame, key);
+      out.checks.cancelKeepsNotes = clearBackAfterCancel && recAfterCancel.found === true;
+    } else {
+      out.checks.twoStepConfirm = false;
+      out.checks.cancelKeepsNotes = false;
+    }
+
+    out.checks.drewRecordFound = drewRec.found === true;
+    const c = out.checks;
+    out.status = (c.togglePresent && c.modeIndicatorPresent && c.clearDisabledWhenNoNotes &&
+      c.clearEnabledAfterDraw && c.twoStepConfirm && c.cancelKeepsNotes) ? 'PASS' : 'FAIL';
+  } catch (e) {
+    out.status = 'FAIL';
+    out.error = String(e && e.message || e);
+  } finally {
+    if (popup) await popup.close().catch(() => {});
+    if (page) await page.close().catch(() => {});
+  }
+  results.popup = out;
+  return out;
+}
+
 async function run() {
   let env;
   try {
     env = await launch();
-    // Task-2 placeholder: the assertion suite is wired in the next task.
-    results.__meta.note = 'skeleton: launch OK; assertions implemented in Task 2';
+    env.__extId = results.__meta.extId;
+
+    // Which sites to drive: a single named site, or every site sequentially (`all`).
+    const order = ['arxiv', 'mdn', 'wikipedia', 'notion', 'github'];
+    const sites = SITE_ARG === 'all' ? order : (SITES[SITE_ARG] ? [SITE_ARG] : []);
+    if (sites.length === 0) {
+      results.__fatal = `unknown site '${SITE_ARG}' (expected: ${order.join('|')}|all)`;
+      return;
+    }
+
+    for (const siteName of sites) {
+      const row = await withTimeout(runSiteLoop(env, siteName, SITES[siteName].url), 160000, `${siteName}:loop`)
+        .catch((e) => { results[siteName] = { status: 'FAIL', site: siteName, error: String(e && e.message || e) }; return results[siteName]; });
+      // Surface the FIRST reachable site's overlay-ON clear as the dedicated clear-race row.
+      if (!results.clearRace && row && row.steps && row.steps.clear) {
+        results.clearRace = {
+          status: row.steps.clear.raceHeld ? 'PASS' : 'FAIL',
+          site: siteName,
+          ...row.steps.clear,
+          note: 'overlay-ON CLEAR_PAGE -> record deleted + badge empty -> stays deleted after a > DEBOUNCE_MS + 700 wait (autosave never re-creates it)',
+        };
+      }
+    }
+
+    // Popup row: run once. Prefer GitHub (strict CSP) so the popup is proven under CSP
+    // too; fall back to the single requested site otherwise.
+    const popupSite = (SITE_ARG === 'all' || SITE_ARG === 'github') ? 'github' : SITE_ARG;
+    await withTimeout(popupAssertions(env, popupSite), 140000, 'popup')
+      .catch((e) => { results.popup = { status: 'FAIL', error: String(e && e.message || e) }; });
   } catch (e) {
     results.__fatal = String(e && e.message || e);
   } finally {
