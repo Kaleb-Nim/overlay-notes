@@ -129,7 +129,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The popup exposes the per-tab overlay toggle, the current mode indicator, and the clear-page action, with per-tab state that survives navigation.
   4. The complete annotate-save-close-reopen-restore loop works on 5+ real study sites (e.g. arXiv, MDN, Wikipedia, Notion, GitHub), with the badge appearing and disappearing correctly.
 
-**Plans**: 1/3 plans executed
+**Plans**: 2/3 plans executed
 
 **Wave 1**
 
@@ -137,7 +137,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 04-02-PLAN.md — SW per-tab authority + badge (background.ts), content reportState + relays (content.ts), iframe NOTES_CHANGED + race-safe CLEAR_PAGE (OverlayApp.tsx), and the React popup (toggle + read-only mode indicator + clear-with-confirm)
+- [x] 04-02-PLAN.md — SW per-tab authority + badge (background.ts), content reportState + relays (content.ts), iframe NOTES_CHANGED + race-safe CLEAR_PAGE (OverlayApp.tsx), and the React popup (toggle + read-only mode indicator + clear-with-confirm)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -155,4 +155,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
-| 4. V1 Loop Closure & Hardening | 1/3 | In Progress|  |
+| 4. V1 Loop Closure & Hardening | 2/3 | In Progress|  |
