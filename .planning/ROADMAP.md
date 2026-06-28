@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off (completed 2026-06-25)
 - [x] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes (completed 2026-06-25)
 - [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey) (completed 2026-06-28)
-- [ ] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop
+- [x] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop (completed 2026-06-28)
 
 ## Phase Details
 
@@ -129,7 +129,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The popup exposes the per-tab overlay toggle, the current mode indicator, and the clear-page action, with per-tab state that survives navigation.
   4. The complete annotate-save-close-reopen-restore loop works on 5+ real study sites (e.g. arXiv, MDN, Wikipedia, Notion, GitHub), with the badge appearing and disappearing correctly.
 
-**Plans**: 2/3 plans executed
+**Plans**: 3/3 plans complete
 
 **Wave 1**
 
@@ -141,7 +141,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 04-03-PLAN.md — loop-validate.cjs harness: full annotate→save→close→reopen→restore loop + badge appear/disappear + popup + clear-race assertions across arXiv/MDN/Wikipedia/Notion/GitHub, plus the end-of-phase human-verify checklist
+- [x] 04-03-PLAN.md — loop-validate.cjs harness: full annotate→save→close→reopen→restore loop + badge appear/disappear + popup + clear-race assertions across arXiv/MDN/Wikipedia/Notion/GitHub, plus the end-of-phase human-verify checklist
 
 **UI hint**: yes
 
@@ -155,4 +155,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
-| 4. V1 Loop Closure & Hardening | 2/3 | In Progress|  |
+| 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
