@@ -1,73 +1,80 @@
 ---
 phase: 03-anchoring-mode-toggle
-verified: 2026-06-27T00:00:00Z
-status: gaps_found
-score: 2/4 must-haves verified
+verified: 2026-06-28T00:00:00Z
+status: human_needed
+score: 3/4 must-haves verified
 behavior_unverified: 1
 overrides_applied: 0
-gaps:
-  - truth: "User can switch between annotate mode and browse mode via a toolbar control AND a keyboard shortcut (ROADMAP SC-3 / MODE-01)"
-    status: failed
-    reason: "Only the keyboard shortcut (Alt+Shift+E) exists. The mode-indicator badge in OverlayApp.tsx has pointerEvents:'none', aria-hidden='true', and no onClick handler — it is explicitly non-interactive by design ('the badge is not the toggle button', per 03-02 plan). No clickable toolbar control exists anywhere in the codebase. The 'toolbar control' half of MODE-01 and ROADMAP SC-3 was never built. Phase 4 success criteria cover PERSIST-03/04 only — this gap is not deferred."
-    artifacts:
-      - path: "components/OverlayApp.tsx"
-        issue: "The mode badge (lines 403-432) has pointerEvents:'none', aria-hidden='true', and no event handler. It is a display-only indicator, not a toggle control."
-      - path: "entrypoints/content.ts"
-        issue: "Mode switching is only wired to the capture-phase keydown onModeKeydown (Alt+Shift+E). No message path or programmatic surface exists for a toolbar button to call setMode()."
-    missing:
-      - "A clickable toolbar control inside the overlay iframe that lets the user switch modes without a keyboard shortcut (e.g. a button with onClick -> postMessage to parent -> setMode)"
-      - "The badge must either become interactive (role=button, tabIndex, pointerEvents:auto on badge, onClick) or a separate toolbar button must be added alongside it"
+re_verification:
+  previous_status: gaps_found
+  previous_score: 2/4
+  gaps_closed:
+    - "MODE-01 toolbar control (prior BLOCKER): separate always-interactive toolbar iframe built as own WXT entrypoint (entrypoints/toolbar/ + components/ToolbarApp.tsx); native <button> posts REQUEST_MODE_TOGGLE on click; content.ts mounts it as second createIframeUi with pointerEvents:'auto' set once and never toggled; SET_MODE fans to both iframes; harness toolbar-toggle row PASS (bidirectional:true, auto->none->auto)"
+    - "CR-01 hotkey dead after canvas focus (prior critical finding): OverlayApp.tsx capture-phase onModeHotkey forwarder registered with addEventListener('keydown', onModeHotkey, true) posts REQUEST_MODE_TOGGLE to window.parent on Alt+Shift+E; content.ts unified onIframeMessage handler enacts setMode on receipt from either iframe; harness keyboard-after-draw row PASS (activeElementWasOverlayIframe:true, toggledAfterCanvasFocus:true, auto->none)"
+  gaps_remaining: []
+  regressions: []
 behavior_unverified_items:
-  - truth: "Scrolling with notes present stays smooth with no noticeable jank and does not degrade the host page's performance (ROADMAP SC-2 / ANCH-02)"
-    test: "Load the unpacked .output/chrome-mv3 in Chrome on a real content-heavy page. Draw annotations. Scroll at normal speed with the overlay on."
-    expected: "Scrolling feels native and smooth at all speeds; the host page scroll itself is not slowed by the overlay"
-    why_human: "The harness measures longTaskCount === 0 during a scripted scroll (coarse proxy), and the mechanism (passive listeners + rAF coalescer + CaptureUpdateAction.NEVER) is statically correct. But 'no noticeable jank' is a perceptual property that automated test counts cannot fully capture. The 03-03 coverage entry marks this human_judgment:true and queued the human-check; it was not performed."
+  - truth: "Scrolling with notes present stays smooth with no noticeable jank and does not degrade the host page's performance (SC-2 / ANCH-02)"
+    test: "Load unpacked .output/chrome-mv3 in Chrome on a content-heavy page. Draw annotations. Scroll at various speeds with the overlay on and off."
+    expected: "Scrolling feels native and smooth at all speeds; indistinguishable from (or at most marginally different from) scrolling with overlay off; no visible stuttering or frame drops."
+    why_human: "longTaskCount:0 in the harness is a coarse proxy. The mechanism (passive listeners, rAF coalescer, CaptureUpdateAction.NEVER) is statically correct and the harness corroborates it. 'No noticeable jank' is a perceptual property that automated counts cannot capture. The 03-03 coverage entry marks this human_judgment:true."
 human_verification:
-  - test: "End-of-phase visual confirmation (from 03-03 queued human-check)"
-    expected: "1. Draw a sketch beside a paragraph, scroll — sketch stays beside that paragraph, no lag/jank, tracks at Ctrl+/Ctrl- zoom. 2. Press Alt+Shift+E: indicator changes annotate->browse, clicks/text/scroll pass through overlay, drawings stay visible. Alt+Shift+E returns to annotate. 3. Indicator is unmistakable in BOTH modes."
-    why_human: "Runtime visual and UX quality confirmation. The E2E harness settles automated aspects; this confirms perceptual smoothness and overall UX."
-  - test: "Phase-2 persistence regression check after Phase-3 OverlayApp.tsx modifications"
-    expected: "Draw annotations, toggle overlay off and on (or close/reopen tab) — annotations restore correctly. On a SPA, navigating to a different URL and back restores the correct note per URL."
-    why_human: "Phase 3 modified OverlayApp.tsx: added SCROLL_SYNC/SET_MODE branches to the onMessage listener and added lastScrollRef re-prime inside handleKeyChange. Static analysis shows the persistence path is intact. No dedicated live regression run has been performed since the Phase-3 changes."
-  - test: "Perceptual scroll smoothness (ANCH-02 perceptual confirmation)"
-    expected: "Scrolling with overlay on is indistinguishable from (or at most marginally different from) scrolling with overlay off. No visible stuttering or frame drops."
-    why_human: "longTaskCount === 0 in the harness is a coarse proxy. The 03-03 plan's own coverage entry marks ANCH-02 human_judgment:true."
+  - test: "Perceptual scroll smoothness (ANCH-02)"
+    expected: "Scroll a content-heavy page with annotations at various speeds (slow, medium, fast). Overlay on should feel indistinguishable from (or at most marginally different from) overlay off. No visible stuttering or frame drops."
+    why_human: "longTaskCount === 0 is a coarse automated proxy. The 03-03 coverage entry marks ANCH-02 human_judgment:true; no automated tool can fully capture 'no noticeable jank'."
+  - test: "CR-01 hotkey after drawing: visual/UX confirmation (MODE-01)"
+    expected: "Draw a sketch with the overlay on (canvas takes focus). Then press Alt+Shift+E. The mode should switch annotate->browse (toolbar button changes green/Annotate to grey/Browse; clicks pass through, text selectable). Press again to return to annotate. The hotkey works even after the canvas has focus."
+    why_human: "Code and harness verified (toggledAfterCanvasFocus:true); this confirms the experience on real hardware in a real Chrome session."
+  - test: "Bidirectional toolbar click: visual/UX confirmation (MODE-01)"
+    expected: "Click the top-right toolbar button in annotate mode — enters browse mode (toolbar shows grey Browse pill). While in browse mode, click the same button — returns to annotate (toolbar shows green Annotate pill). The button is reachable in both modes without a keyboard shortcut."
+    why_human: "Code and harness verified (bidirectional:true); confirms the control is accessible to users without keyboard access."
+  - test: "Mode indicator unmistakable in BOTH modes (MODE-02 visual quality)"
+    expected: "The toolbar button is visually distinct and immediately obvious: green pill with pencil glyph and 'Annotate' label in annotate mode; grey pill with eye glyph and 'Browse' label in browse mode. No ambiguity about the current mode."
+    why_human: "Harness asserts distinct:true (text and aria-label). 'Unmistakable' is a UX quality judgment; human confirmation required."
+  - test: "Browse mode pass-through and drawings visible (MODE-03 visual confirmation)"
+    expected: "In browse mode: saved drawings remain visible on the page; clicking links works; text is selectable; scrolling passes through. The toolbar button (top-right) is still clickable. The overlay is invisibly click-through."
+    why_human: "Harness verified on Gmail/Notion. Visual UX quality confirmation on a real study page (e.g. arXiv, MDN, Wikipedia)."
+  - test: "Phase-2 persistence regression glance (visual sanity)"
+    expected: "Toggle the overlay off and on (or close/reopen the tab) — annotations restore correctly. On a SPA, navigate away and back — notes restore per URL."
+    why_human: "Phase-3 gap-closure modified content.ts (second iframe lifecycle) and OverlayApp.tsx (badge removal). Static analysis and the prior orchestrator persist-validate.cjs run (PASS) show the persistence path is intact; this is a quick live regression glance. NOTE: already verified programmatically by the orchestrator in the prior verification session (saveRestore/extensionOriginDb/swSurvival/spaReKey all PASS, 0 console errors)."
 ---
 
-# Phase 3: Anchoring & Mode Toggle — Verification Report
+# Phase 3: Anchoring & Mode Toggle — Re-Verification Report
 
 **Phase Goal:** Drawings stay pinned to the page content as it scrolls, and the user can cleanly switch between annotating the page and browsing through it.
-**Verified:** 2026-06-27
-**Status:** gaps_found
-**Re-verification:** No — initial verification
+**Verified:** 2026-06-28
+**Status:** human_needed
+**Re-verification:** Yes — after gap closure (plans 03-04/03-05/03-06); previous status was gaps_found (2/4)
+
+## Gap Closure Summary
+
+Two gaps from the prior verification are now closed:
+
+| Gap | Prior Status | Resolution | Evidence |
+|-----|-------------|-----------|---------|
+| MODE-01 toolbar control missing (BLOCKER) | FAILED | `components/ToolbarApp.tsx` renders a real `<button>` in its own `entrypoints/toolbar/` iframe; content.ts mounts it as a second always-`pointerEvents:auto` iframe | harness `toolbar-toggle` PASS — `bidirectional:true`, `auto->none->auto` |
+| CR-01 hotkey dead after canvas focus (critical) | FAILED (code defect) | `OverlayApp.tsx` registers capture-phase `onModeHotkey`; content.ts handles inbound `REQUEST_MODE_TOGGLE` from either iframe | harness `keyboard-after-draw` PASS — `activeElementWasOverlayIframe:true`, `toggledAfterCanvasFocus:true` |
+
+---
 
 ## Goal Achievement
 
-### Observable Truths (from ROADMAP Success Criteria)
+### Observable Truths (ROADMAP Success Criteria)
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| SC-1 | A sketch placed next to a paragraph stays beside that paragraph as the user scrolls, resizes the window, or zooms the browser (ANCH-01) | VERIFIED | Static: rAF-coalesced SCROLL_SYNC from content.ts; negated-offset updateScene with CaptureUpdateAction.NEVER in OverlayApp.tsx; lastScrollRef re-prime after restore in handleKeyChange. E2E: harness `pinnedToContent:true`, `actualViewportDeltaY ~= -scrollY` within 22px at 80/100/150% zoom (`allZoomsPinned:true`). |
-| SC-2 | Scrolling with notes present stays smooth with no noticeable jank and does not degrade the host page's performance (ANCH-02) | PRESENT_BEHAVIOR_UNVERIFIED | Mechanism verified: passive listeners at content.ts:267-268; rAF coalescer at lines 131-142; read-only window.scrollX/Y; CaptureUpdateAction.NEVER. Harness shows `longTaskCount:0` (coarse proxy). Perceptual smoothness is a human judgment not yet exercised — see Human Verification. |
-| SC-3 | User can switch between annotate mode and browse mode via a toolbar control AND a keyboard shortcut, and the current mode is always visually obvious (MODE-01 + MODE-02) | FAILED | Keyboard shortcut (Alt+Shift+E): VERIFIED — onModeKeydown at content.ts:180-186, capture-phase (true flag, line 269), E2E harness `modeFlipped:true`, `hostBubbleSawCombo:0`. Mode indicator (MODE-02): VERIFIED — badge at OverlayApp.tsx:403-432, distinct color/glyph/text, E2E `distinct:true`. TOOLBAR CONTROL: MISSING — badge has pointerEvents:'none', aria-hidden='true', no onClick. The 03-02 plan explicitly: "the badge is not the toggle button." |
-| SC-4 | In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (MODE-03) | VERIFIED | E2E harness on Gmail + Notion: `clickPassedThrough:true`, `wheelPassedThrough:true` (scrollAfter:720), `textSelectionPassedThrough:true`, `drawingsStillVisible:true`, `landmine1_wheelPassThroughFAILED:false`. Landmine-1 settled PASS. |
+| SC-1 | A sketch placed next to a paragraph stays beside that paragraph as the user scrolls, resizes the window, or zooms the browser (ANCH-01) | VERIFIED | Static: SCROLL_SYNC branch in OverlayApp.tsx (lines 327-334) — updateScene negated offset with CaptureUpdateAction.NEVER; lastScrollRef re-prime after restore. Regression: harness `anchor` PASS (pinnedToContent:true, actualViewportDeltaY:-236 == expected -236, longTaskCount:0); `zoom-anchor` PASS (allZoomsPinned:true at 80/100/150%). No change to this path in 03-04/05/06. |
+| SC-2 | Scrolling with notes present stays smooth with no noticeable jank and does not degrade the host page's performance (ANCH-02) | PRESENT_BEHAVIOR_UNVERIFIED | Mechanism correct: passive listeners (content.ts lines 329-330), rAF coalescer (sendScroll), CaptureUpdateAction.NEVER. Harness longTaskCount:0 (coarse proxy). Perceptual smoothness is a human judgment — see Human Verification. |
+| SC-3 | User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control AND a keyboard shortcut, and the current mode is always visually obvious (MODE-01 + MODE-02) | VERIFIED | Toolbar control: `ToolbarApp.tsx` button onclick posts `REQUEST_MODE_TOGGLE`; content.ts `onIframeMessage` handles it -> `setMode`; toolbar iframe always `pointerEvents:'auto'` (reachable in browse). Keyboard after canvas focus (CR-01 fix): `OverlayApp.tsx` `onModeHotkey` forwarder (capture-phase, `addEventListener('keydown', onModeHotkey, true)`) -> `window.parent.postMessage({ type: REQUEST_MODE_TOGGLE })` -> content.ts `setMode`. Host keyboard (browse mode, host focused): `onModeKeydown` retained in content.ts. SET_MODE fans to BOTH iframes via `postModeToIframes`. Indicator: toolbar button shows annotate-green (rgba(34,139,84,0.95) / ✏️ / Annotate) and browse-grey (rgba(71,85,105,0.95) / 👁️ / Browse). In-overlay badge REMOVED (isAnnotate: 0 occurrences in OverlayApp.tsx). Harness: `keyboard-after-draw` PASS (toggledAfterCanvasFocus:true); `toolbar-toggle` PASS (bidirectional:true); `mode-indicator` PASS (distinct:true, reads from toolbar.html button). |
+| SC-4 | In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (MODE-03) | VERIFIED | `setMode` flips `pointerEvents` on ONLY `currentIframe` (content.ts lines 190-196); toolbar iframe `pointerEvents` never touched by `setMode`. Static confirms unchanged: overlay iframe goes 'none' in browse, toolbar stays 'auto'. Harness regression (03-06): `browse-gmail` PASS (clickPassedThrough:true, wheelPassedThrough:true, textSelectionPassedThrough:true, drawingsStillVisible:true); `browse-notion` PASS (same four); `wheel-passthrough / Landmine-1` PASS (landmine1_wheelPassThroughFAILED:false on both sites). |
 
-**Score:** 2/4 truths verified (1 present-but-behavior-unverified, 1 FAILED — BLOCKER)
+**Score:** 3/4 truths verified (1 present — behavior unverified; 0 failed)
 
 ---
 
-### Critical Finding: MODE-01 Toolbar Control Missing (BLOCKER)
+### Deferred Items
 
-ROADMAP Success Criterion 3 and REQUIREMENTS.md MODE-01 both state that mode switching requires **two mechanisms**: a toolbar control AND a keyboard shortcut. The conjunction is explicit and unambiguous.
-
-What was built:
-- **Alt+Shift+E keyboard shortcut**: VERIFIED in `entrypoints/content.ts` (`onModeKeydown`, capture-phase, toggles `mode`/`pointerEvents`/`SET_MODE`).
-- **Mode indicator badge**: VERIFIED as a MODE-02 satisfier — always-visible, visually distinct 'Annotate'/'Browse' badge inside the overlay iframe.
-- **Toolbar control (interactive button)**: NOT BUILT. The badge has `pointerEvents:'none'` and `aria-hidden="true"` with no event handler. The 03-02 plan's own task 2 explicitly says "The badge is not the toggle button" and "The browse->annotate return path is the content-script keyboard shortcut."
-
-The 03-01 plan's must_have truths scope MODE-01 entirely to the keyboard shortcut, silently omitting the toolbar-control half of the requirement. The plan itself deviated from the requirement before the code was written. Phase 4 covers PERSIST-03/04 — the toolbar control is not deferred.
-
-**Impact**: A user without access to keyboard shortcuts has no way to switch between annotate and browse mode.
+None. All five Phase-3 requirements (ANCH-01/02, MODE-01/02/03) are addressed in Phase 3. Phase 4 covers PERSIST-03/04.
 
 ---
 
@@ -75,125 +82,161 @@ The 03-01 plan's must_have truths scope MODE-01 entirely to the keyboard shortcu
 
 | Artifact | Expected | Status | Details |
 |----------|----------|--------|---------|
-| `components/messages.ts` | SCROLL_SYNC + SET_MODE triads with payload-validating guards | VERIFIED | SCROLL_SYNC: const + ScrollSyncMessage interface + isScrollSync (validates typeof x/y === 'number'). SET_MODE: const + SetModeMessage + isSetMode (validates mode literal). Existing TOGGLE_OVERLAY + URL_PUSH triads untouched. |
-| `entrypoints/content.ts` | Passive scroll/resize listeners + rAF-coalesced SCROLL_SYNC sender; mode state + pointerEvents flip + SET_MODE sender; capture-phase hotkey; overlay-off teardown | VERIFIED | { passive: true } at lines 267-268; rAF coalescer at 131-142; setMode at 159-171; onModeKeydown at 180-186; teardown (removeEventListener x3 + cancelAnimationFrame) at 230-233. |
-| `components/OverlayApp.tsx` | SCROLL_SYNC -> updateScene (negated offset, NEVER); SET_MODE -> mode indicator; re-prime after restore; source-validated message listener | VERIFIED | isScrollSync branch at line 331: scrollX:-x, scrollY:-y with CaptureUpdateAction.NEVER. isSetMode at line 344 drives useState mode mirror. lastScrollRef re-prime in handleKeyChange at lines 263-269. Guards on event.source === window.parent (WR-02). Documented deviation: uses source check not origin check — empirically necessary, security posture intact. |
-| `.claude/skills/chrome-extension-dev/scripts/anchor-mode-validate.cjs` | Playwright harness for anchor pin, browse pass-through, hotkey no-collision, zoom, indicator | VERIFIED | File exists; node -c passes; 7 scenario functions implemented; RESULT_JSON emitted; loads via --load-extension. All 9 matrix rows reported PASS in 03-03 run. |
+| `components/messages.ts` | REQUEST_MODE_TOGGLE const + interface + shape-only guard (6th triad) | VERIFIED | Lines 170-190: `export const REQUEST_MODE_TOGGLE = 'REQUEST_MODE_TOGGLE' as const`; `RequestModeToggleMessage` (type-only, no payload); `isRequestModeToggle` (shape-only, mirrors isOverlayReady). Five prior triads unchanged. |
+| `entrypoints/toolbar/index.html` | Transparent toolbar iframe document with #root inline-block | VERIFIED | File exists; transparent html/body, overflow:hidden, `#root { display:inline-block }`, `<script type="module" src="./main.tsx">`. |
+| `entrypoints/toolbar/main.tsx` | createRoot bootstrap; NO EXCALIDRAW_ASSET_PATH, NO Excalidraw CSS, NO window.focus/rootEl.focus | VERIFIED | `createRoot(rootEl).render(<ToolbarApp />)`. No EXCALIDRAW_ASSET_PATH assignment, no `@excalidraw/excalidraw/index.css` import, no focus calls. |
+| `components/ToolbarApp.tsx` | Single <button> that is BOTH indicator + control; aria-label; REQUEST_MODE_TOGGLE on click; SET_MODE listener; OVERLAY_READY handshake | VERIFIED | Button onClick posts `{ type: REQUEST_MODE_TOGGLE }` to `window.parent` ('*'). useEffect: listener gated on `event.source === window.parent` + `isSetMode`; posts `{ type: OVERLAY_READY }` before returning. Dynamic aria-label ("Switch to browse mode (currently annotate)" / inverse). Emoji in `<span aria-hidden="true">`. Button itself NOT aria-hidden. Annotate-green / browse-grey colors from removed OverlayApp badge. |
+| `wxt.config.ts` | toolbar.html in web_accessible_resources | VERIFIED | Line 37: `resources: ['overlay.html', 'toolbar.html', 'fonts/*', '*.woff2']`. Comment explains toolbar.html must be listed manually. |
+| `entrypoints/content.ts` | toolbar lifecycle; unified onIframeMessage (OVERLAY_READY + REQUEST_MODE_TOGGLE); postModeToIframes; parallel teardown; isRequestModeToggle import | VERIFIED | `toolbarUi` + `toolbarIframe` refs at lines 83-84. `postModeToIframes` at lines 178-182 (posts to both). `onIframeMessage` at lines 282-294 (validates `event.source` vs BOTH iframes, dispatches OVERLAY_READY -> sendUrlPush+postModeToIframes, REQUEST_MODE_TOGGLE -> setMode toggle). Listener registered at line 296 BEFORE either iframe mounts (line 301 overlay, line 356 toolbar). Teardown at lines 250-258 removes both iframes and the unified listener. `isRequestModeToggle` imported at line 3. |
+| `components/OverlayApp.tsx` | Capture-phase Alt+Shift+E forwarder; in-overlay badge REMOVED; SCROLL_SYNC branch intact | VERIFIED | `onModeHotkey` at lines 368-374: `e.altKey && e.shiftKey && e.code === 'KeyE'` -> preventDefault+stopPropagation -> `window.parent?.postMessage({ type: REQUEST_MODE_TOGGLE }, '*')`. Registered `addEventListener('keydown', onModeHotkey, true)` at line 375 (capture phase). Removed from cleanup at line 388. `isAnnotate`: 0 occurrences (badge JSX, mode useState, SET_MODE branch all deleted). `isScrollSync` branch intact at lines 327-334. |
+| `.claude/skills/chrome-extension-dev/scripts/anchor-mode-validate.cjs` | keyboard-after-draw + toolbar-toggle scenarios; toolbarFrame helper; indicatorRow reads toolbar; no host-input focus / no synthetic dispatch in new scenario | VERIFIED | `TOOLBAR_SEL = 'iframe[src*="toolbar.html"]'` at line 93. `toolbarFrame` at line 130. `postDrawKeyboardToggleRow` at lines 431-473: no `ensureMode`, no `__am_input`, no `document.dispatchEvent`; uses `page.keyboard.press(MODE_COMBO_PRESS)` with canvas focused. `toolbarClickToggleRow` at lines 480-515: clicks real `<button>` in toolbar content frame, asserts both directions. `indicatorRow` at lines 568-607: reads toolbar button text. `node -c` PASSES. |
+| `.output/chrome-mv3/toolbar.html` | Build emits toolbar.html | VERIFIED | File exists; 1.2 KB; built 2026-06-28. |
 
 ### Key Link Verification
 
 | From | To | Via | Status | Details |
 |------|----|-----|--------|---------|
-| `entrypoints/content.ts` | iframe contentWindow | postMessage('*') of SCROLL_SYNC | VERIFIED | Line 138: `{ type: SCROLL_SYNC, x, y } satisfies ScrollSyncMessage, '*'` |
-| `entrypoints/content.ts` | iframe.style.pointerEvents | setMode() | VERIFIED | Line 162: `pointerEvents = next === 'annotate' ? 'auto' : 'none'` |
-| `entrypoints/content.ts` | components/messages.ts | import SCROLL_SYNC / SET_MODE constants | VERIFIED | Lines 3-9 imports |
-| `components/OverlayApp.tsx` | @excalidraw/excalidraw | updateScene appState scrollX/scrollY with CaptureUpdateAction.NEVER | VERIFIED | Lines 331-337 SCROLL_SYNC branch; lines 263-269 re-prime |
-| `components/OverlayApp.tsx` | components/messages.ts | isScrollSync / isSetMode guards | VERIFIED | Lines 331, 344 |
-| `components/OverlayApp.tsx` | SET_MODE indicator | React useState mode mirror -> badge | VERIFIED | useState at line 91; badge at lines 403-432 |
+| `components/ToolbarApp.tsx` | content script (`window.parent`) | `window.parent.postMessage({ type: REQUEST_MODE_TOGGLE }, '*')` on click | VERIFIED | Line 67 in ToolbarApp.tsx |
+| `components/ToolbarApp.tsx` | content script (`window.parent`) | `window.parent.postMessage({ type: OVERLAY_READY }, '*')` on mount | VERIFIED | Line 50 in ToolbarApp.tsx |
+| `components/OverlayApp.tsx` | content script (`window.parent`) | capture-phase `onModeHotkey` -> `window.parent?.postMessage({ type: REQUEST_MODE_TOGGLE }, '*')` | VERIFIED | Lines 368-373 in OverlayApp.tsx |
+| `entrypoints/content.ts` | `setMode()` | `onIframeMessage`: `isRequestModeToggle` branch | VERIFIED | Lines 291-293 in content.ts |
+| `entrypoints/content.ts` | both iframes | `postModeToIframes(m)` posts SET_MODE to `currentIframe?.contentWindow` AND `toolbarIframe?.contentWindow` | VERIFIED | Lines 178-182 in content.ts |
+| `entrypoints/content.ts` | toolbar iframe element | `createIframeUi(ctx, { page: '/toolbar.html', ... })` with `pointerEvents:'auto'` in onMount (NEVER toggled by `setMode`) | VERIFIED | Lines 356-378 in content.ts; `setMode` at 190-196 only touches `currentIframe.style.pointerEvents` |
+| `wxt.config.ts` | `toolbar.html` | `web_accessible_resources[0].resources` includes `'toolbar.html'` | VERIFIED | Line 37 in wxt.config.ts |
+| `components/ToolbarApp.tsx` | `components/messages.ts` | imports `REQUEST_MODE_TOGGLE`, `OVERLAY_READY`, `isSetMode` | VERIFIED | Lines 1-6 in ToolbarApp.tsx |
+| `entrypoints/content.ts` | `components/messages.ts` | imports `isRequestModeToggle` | VERIFIED | Line 3 in content.ts |
+| `entrypoints/content.ts` | `components/messages.ts` | existing SCROLL_SYNC / SET_MODE / isOverlayReady imports intact | VERIFIED | Lines 1-11 in content.ts |
+| Existing (from 03-01/02): `entrypoints/content.ts` | overlay iframe | SCROLL_SYNC via rAF-coalesced postMessage | VERIFIED | Lines 148-160 in content.ts (unchanged) |
+| Existing: `components/OverlayApp.tsx` | `@excalidraw/excalidraw` | SCROLL_SYNC -> updateScene with CaptureUpdateAction.NEVER | VERIFIED | Lines 327-334 in OverlayApp.tsx (unchanged) |
 
 ### Data-Flow Trace (Level 4)
 
 | Artifact | Data Variable | Source | Produces Real Data | Status |
 |----------|--------------|--------|-------------------|--------|
-| `OverlayApp.tsx` badge | `mode` state | `setMode(event.data.mode)` on SET_MODE | Yes — real content-script postMessage | FLOWING |
-| `OverlayApp.tsx` scene | scrollX/scrollY appState | `updateScene({ scrollX:-x, scrollY:-y })` on SCROLL_SYNC | Yes — real window.scrollX/scrollY from host | FLOWING |
-| `OverlayApp.tsx` re-prime | `lastScrollRef.current` | Updated on SCROLL_SYNC; re-applied in handleKeyChange | Yes — latest real scroll offset | FLOWING |
+| `ToolbarApp.tsx` button appearance | `mode` state | `setMode(event.data.mode)` on validated SET_MODE from `window.parent` | Yes — live postModeToIframes from content script on every toggle | FLOWING |
+| `OverlayApp.tsx` scene scroll | `scrollX/scrollY` appState | `updateScene({ scrollX:-x, scrollY:-y })` on SCROLL_SYNC from content script | Yes — real `window.scrollX/scrollY` from host | FLOWING |
+| `OverlayApp.tsx` re-prime | `lastScrollRef.current` | Updated on every SCROLL_SYNC; re-applied in `handleKeyChange` after restore | Yes — latest real scroll offset | FLOWING |
 
-### Behavioral Spot-Checks
+### Behavioral Spot-Checks (03-06 Harness Matrix — All 11 Rows)
 
-| Behavior | Command | Result | Status |
-|----------|---------|--------|--------|
-| Anchor pin-correctness | anchor scenario in harness (E2E run in 03-03) | pinnedToContent:true, actualViewportDeltaY within 22px of -scrollY | PASS |
-| Anchor no-jank (long-task proxy) | anchor longTaskCount | longTaskCount:0 during scripted scroll | PASS (human verification for perceptual smoothness still needed) |
-| Browse pass-through on Gmail | browse-gmail scenario | clickPassedThrough:true, wheelPassedThrough:true (scrollAfter:720), textSelectionPassedThrough:true, drawingsStillVisible:true | PASS |
-| Browse pass-through on Notion | browse-notion scenario | All four pass-through assertions true; landmine1_wheelPassThroughFAILED:false | PASS |
-| Mode-hotkey no-collision Gmail | mode-hotkey-gmail scenario | modeFlipped:true, hostBubbleSawCombo:0, noHostCollision:true | PASS |
-| Mode-hotkey no-collision Notion | mode-hotkey-notion scenario | modeFlipped:true, hostBubbleSawCombo:0, noHostCollision:true | PASS |
-| Zoom anchor 80/100/150% | zoom-anchor scenario | allZoomsPinned:true — all three zoom levels delta-match within tolerance | PASS |
-| Mode indicator distinct | mode-indicator scenario | distinct:true — 'Annotate' only in annotate, 'Browse' only in browse | PASS |
+| Behavior | Path | Result | Status |
+|----------|------|--------|--------|
+| anchor (ANCH-01 pin) | harness `anchorRow` on example.com | pinnedToContent:true; actualViewportDeltaY:-236 == -236; longTaskCount:0 | PASS |
+| anchor no-jank (coarse proxy) | same harness run | longTaskCount:0 | PASS (human still needed for perceptual) |
+| browse-gmail passthrough (MODE-03) | harness `browseRow` on gmail.com | click+wheel+text-selection all true; drawingsStillVisible:true | PASS |
+| browse-notion passthrough (MODE-03) | harness `browseRow` on notion.so | click+wheel+text-selection all true; drawingsStillVisible:true | PASS |
+| wheel-passthrough / Landmine-1 | combined browse rows | landmine1_wheelPassThroughFAILED:false on both sites | PASS |
+| mode-hotkey gmail no-collision (MODE-01) | harness `hotkeyRow` (host `<input>` focus — legitimate for no-collision proof) | modeFlipped:true; hostBubbleSawCombo:0; noHostCollision:true | PASS |
+| mode-hotkey notion no-collision (MODE-01) | harness `hotkeyRow` | modeFlipped:true; hostBubbleSawCombo:0; noHostCollision:true | PASS |
+| **keyboard-after-draw (CR-01 / MODE-01)** | harness `postDrawKeyboardToggleRow` — real canvas-focused path, no host-input focus, no synthetic dispatch | drewInk:true; activeElementWasOverlayIframe:true; pointerEventsBefore:auto; pointerEventsAfter:none; **toggledAfterCanvasFocus:true** | **PASS** |
+| **toolbar-toggle bidirectional (MODE-01)** | harness `toolbarClickToggleRow` — clicks real `<button>` in toolbar.html content frame | reachedToolbar:true; pe0:auto -> peAfterClick1:none -> peAfterClick2:auto; **bidirectional:true** | **PASS** |
+| zoom-anchor 80/100/150% (ANCH-01) | harness `zoomAnchorRow` | allZoomsPinned:true (each zoom level pinned:true) | PASS |
+| mode-indicator distinct (MODE-02, toolbar) | harness `indicatorRow` — reads toolbar.html button | annotate: ✏️ Annotate; browse: 👁️ Browse; aria-labels match; **distinct:true** | **PASS** |
+
+### Prohibition Checks
+
+| Prohibition | Check | Result |
+|-------------|-------|--------|
+| Toolbar NOT inside click-through overlay iframe | `components/ToolbarApp.tsx` exists; control NOT added to `components/OverlayApp.tsx` | HOLDS — separate entrypoints/toolbar entrypoint; OverlayApp renders only the Excalidraw `<div>` |
+| Toolbar NOT a host-DOM element | `! grep -q "createElement('button')" entrypoints/content.ts` | HOLDS — grep returns 0 |
+| Old aria-hidden display-only badge GONE | `! grep -q 'isAnnotate' components/OverlayApp.tsx` | HOLDS — grep returns 0; mode useState, SET_MODE branch, badge JSX all removed |
+| keyboard-after-draw does NOT use host `<input>` focus or synthetic `document.dispatchEvent` | Scan `postDrawKeyboardToggleRow` for `__am_input`, `inp.focus`, `document.dispatchEvent` | HOLDS — none present; uses `page.keyboard.press` with canvas focused |
+| toolbar iframe `pointerEvents` NEVER toggled by `setMode` | `setMode()` only touches `currentIframe.style.pointerEvents`; toolbar's `pointerEvents:'auto'` set once in `onMount` | HOLDS — lines 190-196 in content.ts |
 
 ### Requirements Coverage
 
-| Requirement | Source Plans | Description | Status | Evidence |
-|-------------|-------------|-------------|--------|----------|
-| ANCH-01 | 03-01, 03-02, 03-03 | Drawings anchored to document coordinates | VERIFIED | Static + E2E harness pinnedToContent:true at 80/100/150% zoom |
-| ANCH-02 | 03-01, 03-02, 03-03 | Smooth anchoring; no jank; no host perf degradation | PRESENT_BEHAVIOR_UNVERIFIED | Mechanism verified; longTaskCount:0 in harness; perceptual smoothness requires human |
-| MODE-01 | 03-01, 03-03 | Switch modes via toolbar control AND keyboard shortcut | FAILED (BLOCKER) | Keyboard shortcut verified; toolbar control NOT BUILT |
-| MODE-02 | 03-02, 03-03 | Mode always visually obvious | VERIFIED | Badge shows distinct text/color/glyph; E2E distinct:true |
-| MODE-03 | 03-01, 03-02, 03-03 | Browse mode: drawings visible, all input passes through | VERIFIED | E2E harness on Gmail + Notion; all four assertions pass; Landmine-1 PASS |
+| Requirement | Plans | Description | Status | Evidence |
+|-------------|-------|-------------|--------|---------|
+| ANCH-01 | 03-01, 03-02, 03-03, 03-06 | Drawings anchored to document coordinates | VERIFIED | SCROLL_SYNC bridge unchanged; harness anchor + zoom-anchor PASS in 03-06 regression |
+| ANCH-02 | 03-01, 03-02, 03-03, 03-06 | Smooth anchoring; no jank | PRESENT_BEHAVIOR_UNVERIFIED | Mechanism correct; harness longTaskCount:0; perceptual smoothness requires human judgment |
+| MODE-01 | 03-01, 03-03, 03-04, 03-05, 03-06 | Switch modes via toolbar control AND keyboard shortcut | VERIFIED | Toolbar: ToolbarApp button -> REQUEST_MODE_TOGGLE -> content.ts setMode; harness toolbar-toggle bidirectional:true. Keyboard after canvas focus (CR-01): OverlayApp forwarder -> REQUEST_MODE_TOGGLE -> content.ts setMode; harness keyboard-after-draw toggledAfterCanvasFocus:true. Host keyboard: onModeKeydown retained. |
+| MODE-02 | 03-02, 03-03, 03-04, 03-05, 03-06 | Mode always visually obvious | VERIFIED | Toolbar button: annotate-green (rgba(34,139,84,0.95) / ✏️ / Annotate) / browse-grey (rgba(71,85,105,0.95) / 👁️ / Browse); dynamic aria-label; distinct:true in harness. In-overlay badge removed (isAnnotate: 0 occurrences). |
+| MODE-03 | 03-01, 03-02, 03-03, 03-05, 03-06 | Browse mode: drawings visible, all input passes through | VERIFIED | setMode only flips currentIframe.style.pointerEvents (toolbar stays auto); harness browse-gmail + browse-notion PASS (regression) |
 
-All five Phase-3 requirements appear in at least one PLAN's requirements field. None orphaned.
+All five Phase-3 requirements appear in at least one plan's `requirements` field. None orphaned.
 
-### Anti-Patterns Found
+### Anti-Patterns Found (gap-closure files)
 
 | File | Pattern | Severity | Notes |
 |------|---------|----------|-------|
-| All three modified files | No TBD/FIXME/XXX markers | None | Clean |
-| `entrypoints/content.ts` | targetOrigin:'*' on postMessage | WARNING (accepted) | Documented WR-01 empirical deviation: Chromium drops pinned extension-origin for this cross-process iframe. Receiver guards on event.source === window.parent + shape guards. Documented in 03-01 and 03-02 Deviations. |
+| `components/ToolbarApp.tsx` | No TBD/FIXME/XXX/TODO markers | None | Clean |
+| `entrypoints/toolbar/index.html` | No markers | None | Clean |
+| `entrypoints/toolbar/main.tsx` | No markers | None | Clean |
+| `entrypoints/content.ts` | No new debt markers | None | Gap-closure additions follow existing patterns |
+| `components/OverlayApp.tsx` | No markers | None | Badge removal is clean; no stubs |
+| `components/messages.ts` | No markers | None | REQUEST_MODE_TOGGLE triad is complete (not a placeholder) |
+| All modified files | `targetOrigin:'*'` on postMessage | WARNING (accepted) | Documented WR-01 empirical deviation: Chromium drops pinned extension-origin for cross-process extension iframes. Receiver guards on `event.source` + shape/payload guards in all consumers. Documented in 03-01, 03-02, 03-04, 03-05. Unchanged from prior verification. |
 
-No stub patterns, no hardcoded empty data in render paths, no unreferenced debt markers.
+No stub patterns. No hardcoded empty data in render paths. No unreferenced debt markers.
+
+---
 
 ### Human Verification Required
 
-#### 1. End-of-Phase Visual Confirmation (queued from 03-03 plan Task 2)
+The following items require human testing in a real Chrome session with the unpacked `.output/chrome-mv3` loaded. Load the unpacked extension via `chrome://extensions` → Developer mode → Load unpacked, pointing at `.output/chrome-mv3`.
 
-**Test:** Load the unpacked `.output/chrome-mv3` extension in Chrome on a real content-heavy page.
+#### 1. Perceptual Scroll Smoothness (ANCH-02)
 
-**Expected:**
-1. Draw a sketch beside a paragraph, then scroll — the sketch stays beside that paragraph with no bothersome lag or jank, and tracks at Ctrl+/Ctrl- zoom.
-2. Press Alt+Shift+E to enter browse mode: indicator changes from 'Annotate' (green, pencil) to 'Browse' (grey, eye); clicking links works, text is selectable, scrolling works through the overlay, drawings remain visible. Alt+Shift+E returns to annotate.
-3. The mode indicator is unmistakable in BOTH modes.
+**Test:** Navigate to a content-heavy page (e.g. a long Wikipedia article or arXiv paper). Toggle the overlay on. Draw a few annotations. Scroll at various speeds — slow, medium, fast. Then toggle the overlay off and scroll again for comparison.
 
-**Why human:** Visual UX quality and perceptual smoothness cannot be verified programmatically. The E2E harness proves correctness; this confirms the experience.
+**Expected:** Scrolling with the overlay on is indistinguishable from (or at most marginally different from) scrolling without it. No visible stuttering, frame drops, or hitching at any speed. The anchored drawings track the page content smoothly.
 
-#### 2. Perceptual Scroll Smoothness (ANCH-02)
+**Why human:** `longTaskCount === 0` in the harness is a coarse automated proxy; it fires only for tasks over 50 ms and does not capture minor animation jank. The 03-03 coverage entry marks ANCH-02 `human_judgment:true` and no subsequent automation can improve on this.
 
-**Test:** Scroll a content-heavy page with annotations present at various speeds. Toggle overlay off and compare.
+#### 2. CR-01 Hotkey After Drawing: Visual Confirmation (MODE-01)
 
-**Expected:** Scroll with overlay on is indistinguishable from (or at most marginally different from) scroll with overlay off. No visible stuttering or frame drops.
+**Test:** Toggle the overlay on. Draw a few strokes with freehand or rectangle tool (this focuses the Excalidraw canvas). Then press Alt+Shift+E.
 
-**Why human:** `longTaskCount === 0` is a coarse automated proxy. The 03-03 coverage entry marks ANCH-02 `human_judgment:true`.
+**Expected:** The mode switches annotate→browse: the toolbar button in the top-right changes from green/✏️/Annotate to grey/👁️/Browse; clicking on the page now works (links open, text is selectable, scrolling passes through); drawings remain visible. Press Alt+Shift+E again to confirm the return to annotate. The hotkey works even though the canvas had focus.
 
-#### 3. Phase-2 Persistence Regression Check
+**Why human:** Code and harness verified (`toggledAfterCanvasFocus:true`). Visual/UX quality confirmation on real hardware confirms the CR-01 fix feels correct to the user.
 
-**Test:** Draw annotations, wait ~1 second. Toggle overlay off and back on (or close/reopen tab). Verify annotations restore. On a SPA, navigate to a different URL and back; verify correct notes restore per URL.
+#### 3. Bidirectional Toolbar Click: Visual Confirmation (MODE-01)
 
-**Expected:** All Phase-2 persistence behaviors intact after Phase-3 modifications to `OverlayApp.tsx`.
+**Test:** Toggle the overlay on. Click the top-right toolbar button (it shows green/✏️/Annotate). Observe the mode change. Then, while in browse mode (grey/👁️/Browse), click the same toolbar button again.
 
-**Why human:** Phase 3 added SCROLL_SYNC/SET_MODE branches to the same onMessage listener and added lastScrollRef re-prime inside handleKeyChange. Static analysis shows persistence path intact (SCROLL_SYNC and SET_MODE branches return early; re-prime is appState-only with NEVER; scroll never written to DB). No dedicated live regression run has been performed post-Phase-3.
+**Expected:** First click: enters browse mode (toolbar changes to grey/Browse, overlay becomes click-through, drawings visible). Second click (from browse mode): returns to annotate (toolbar changes back to green/Annotate, overlay captures input again). The button is reachable by clicking in BOTH modes — no keyboard required.
+
+**Why human:** Code and harness verified (`bidirectional:true`). Confirms the control is accessible to users without keyboard shortcuts, which was the MODE-01 blocker.
+
+#### 4. Mode Indicator Unmistakable in Both Modes (MODE-02 Quality)
+
+**Test:** Switch between annotate and browse modes several times using both the toolbar button and the keyboard shortcut.
+
+**Expected:** The toolbar button is immediately visually distinct in both modes — green pill with pencil and "Annotate" label vs. grey pill with eye and "Browse" label. No ambiguity about the current mode at a glance. The transition is immediate.
+
+**Why human:** Harness asserts `distinct:true` (text and aria-label content). "Unmistakable" is a UX quality judgment requiring human assessment.
+
+#### 5. Browse Mode Pass-Through on a Real Study Site (MODE-03 Quality)
+
+**Test:** Navigate to a real study site (arXiv, MDN, Wikipedia, Notion). Toggle overlay on, draw annotations, enter browse mode via toolbar or keyboard.
+
+**Expected:** In browse mode: drawings stay visible; clicking links navigates correctly; text is selectable; scrolling works; the toolbar button remains clickable. The overlay is transparent to user input while preserving drawings.
+
+**Why human:** Harness verified on Gmail and Notion. UX quality check on a real study site the user would actually annotate.
+
+#### 6. Phase-2 Persistence Regression Glance (Visual Sanity)
+
+**Test:** Draw annotations on a page. Toggle the overlay off and on again (or close and reopen the tab). On a SPA, navigate to another URL and back.
+
+**Expected:** Annotations restore correctly after toggle and after tab reopen. On SPAs, notes restore per URL (page A's notes on page A, page B's notes on page B).
+
+**Why human:** Phase 3 modified `OverlayApp.tsx` (badge removal, REQUEST_MODE_TOGGLE import) and `content.ts` (second toolbar iframe lifecycle). Static analysis confirms the persistence path is untouched; the orchestrator's prior `persist-validate.cjs` run already returned PASS (saveRestore/extensionOriginDb/swSurvival/spaReKey — 0 console errors). This is a quick visual sanity check.
 
 ---
 
-## Gaps Summary
+## Re-Verification Status vs. Prior
 
-**One BLOCKER gap preventing full goal achievement:**
+| Item | Prior Status | Current Status | Change |
+|------|-------------|---------------|--------|
+| SC-1 / ANCH-01 (anchor pin) | VERIFIED | VERIFIED | No change — regression confirmed |
+| SC-2 / ANCH-02 (smoothness) | PRESENT_BEHAVIOR_UNVERIFIED | PRESENT_BEHAVIOR_UNVERIFIED | No change — mechanism correct, perceptual check still needed |
+| SC-3 / MODE-01+02 (toolbar + keyboard + indicator) | FAILED (BLOCKER) | **VERIFIED** | Gap closed: toolbar control built, wired, harness-verified; CR-01 closed; indicator migrated to toolbar |
+| SC-4 / MODE-03 (browse pass-through) | VERIFIED | VERIFIED | No change — regression confirmed |
 
-**Toolbar control for mode switching (MODE-01, ROADMAP SC-3):**
-
-ROADMAP Success Criterion 3 requires the user can switch modes "via a toolbar control and a keyboard shortcut." The keyboard shortcut is fully implemented and verified. The clickable toolbar control was never built.
-
-The mode badge exists as a display-only indicator (correct for MODE-02) but is explicitly non-interactive. The 03-02 plan says "The badge is not the toggle button" and "The browse->annotate return path is the content-script keyboard shortcut." The 03-01 plan's must_have truths silently scope MODE-01 to just the hotkey. Phase 4 does not address this.
-
-A user without keyboard access (or who does not know the shortcut) has no way to switch modes.
-
-**To close this gap:** add a clickable mode-toggle control. Options:
-- Make the badge interactive: add `role="button"`, `tabIndex={0}`, remove `aria-hidden`, set `pointerEvents:'auto'` on the badge div (not the full iframe), and on click post a toggle-mode message to `window.parent`; the content script registers a handler for it and calls `setMode()`.
-- Add a small standalone toolbar button alongside the badge.
+**Score:** 3/4 (was 2/4). The single remaining PRESENT_BEHAVIOR_UNVERIFIED (ANCH-02) is unchanged from the prior verification — it is a mechanical correctness / perceptual judgment gap, not a code defect.
 
 ---
 
-*Verified: 2026-06-27*
-*Verifier: Claude (gsd-verifier)*
-
----
-
-## Orchestrator Playwright Verification (post-verify, 2026-06-27)
-
-Ran the project `chrome-extension-dev` Playwright harness + a focused A/B/C repro against the real built `.output/chrome-mv3` (extId `lomljflijhfjengbkgemfbfipkcbbpfd`) to resolve the queued human_verification items:
-
-- **Phase-2 persistence regression — PASS.** `persist-validate.cjs`: saveRestore PASS, extensionOriginDb PASS, swSurvival PASS, spaReKey PASS, 0 console errors. Phase-3's `OverlayApp.tsx` restore-path change did NOT regress Phase-2 persistence. → resolves the persistence-regression human-check item.
-- **Anchor (ANCH-01) — PASS.** Drawing moved exactly −236px against a +236px scroll (`pinnedToContent:true`); zoom 80/100/150% all pinned (wave-3 harness).
-- **No-jank (ANCH-02) — `longTaskCount:0`** proxy; subjective smoothness still warrants a brief human glance.
-- **Mode indicator (MODE-02) — PASS.** Distinct annotate/browse badge (wave-3 harness).
-- **Browse pass-through (MODE-03) — PASS.** Gmail + Notion click/wheel/text-selection pass-through; Landmine-1 settled (wave-3 harness).
-- **MODE-01 toggle — FAIL (empirically confirms the blocker AND code-review CR-01).** A/B/C repro: the real `Alt+Shift+E` flips mode with HOST focus (`auto→none`) but is DEAD once the Excalidraw canvas has focus after drawing (`auto→auto`, `activeElement:iframe`); a synthetic host `dispatchEvent` flips it (`auto→none`) — exactly how the harness masked it. With no clickable control, a user who has drawn is stuck in annotate mode. → CR-01 + MODE-01 must be closed together: forward the combo from inside the iframe (`REQUEST_MODE_TOGGLE` → content-script `setMode`), and expose a clickable control that posts the same message.
+_Verified: 2026-06-28_
+_Verifier: Claude (gsd-verifier) — re-verification after gap-closure plans 03-04/03-05/03-06_
