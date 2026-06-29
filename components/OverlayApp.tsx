@@ -7,6 +7,7 @@ import {
 import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
 import {
+  CAPTURE_INTENT,
   isClearPage,
   isScrollSync,
   isUrlPush,
@@ -31,6 +32,45 @@ type UpdateSceneData = Parameters<ExcalidrawAPI['updateScene']>[0];
 // long enough to coalesce a burst of strokes into one IndexedDB write yet short
 // enough that closing the tab rarely loses the last stroke. Tunable.
 const AUTOSAVE_DEBOUNCE_MS = 600;
+
+/**
+ * Phase 5 (MODE-04) — derive the smart-passthrough capture intent from Excalidraw's
+ * live `appState`. Returns true (the overlay iframe should CAPTURE input) whenever a
+ * drawing tool is active OR an element is selected OR the user is mid-interaction;
+ * false (idle — the content script may make the iframe click-through) only when the
+ * Selection tool is active, nothing is selected, and no interaction is in progress.
+ *
+ * Selection is the ONLY idle-eligible tool in the 0.18.1 ToolType union — every
+ * other tool (rectangle/ellipse/arrow/freedraw/text/eraser/hand/laser/...) captures,
+ * which is exactly `activeTool.type !== 'selection'` (no per-tool list to maintain).
+ *
+ * The mid-interaction guard is the cardinal correctness rule (Pitfall 1): never go
+ * click-through while the user is mid-action. The locked tool+selection rule misses
+ * rubber-band drag-select (Selection tool over empty space — `selectionElement`),
+ * multi-point arrows/lines (`multiElement`), and in-flight text edits — all of which
+ * START while the tool is still `selection` with nothing selected yet. The guard reads
+ * the VERIFIED 0.18.1 in-progress fields plus `cursorButton === 'down'` (the catch-all
+ * "never release while the button is down"). `draggingElement`/`editingElement` do NOT
+ * exist in 0.18.1 (split into newElement/selectionElement/selectedElementsAreBeingDragged
+ * and editingTextElement/editingLinearElement) — do not reference them.
+ */
+function deriveWantsCapture(appState: ChangeAppState): boolean {
+  const tool = appState.activeTool.type;
+  const hasSelection =
+    Object.keys(appState.selectedElementIds ?? {}).length > 0;
+  const midInteraction =
+    appState.newElement != null ||
+    appState.selectionElement != null || // rubber-band drag-select (Selection + empty)
+    appState.multiElement != null || // multi-point arrow/line in progress
+    appState.editingTextElement != null || // text being typed/edited
+    appState.editingLinearElement != null || // linear-point editing
+    appState.resizingElement != null ||
+    appState.selectedElementsAreBeingDragged === true ||
+    appState.isResizing === true ||
+    appState.isRotating === true ||
+    appState.cursorButton === 'down'; // pointer down -> NEVER release (Pitfall 1)
+  return tool !== 'selection' || hasSelection || midInteraction;
+}
 
 /**
  * Thin wrapper around the full default Excalidraw canvas, rendered into the
@@ -115,6 +155,13 @@ export function OverlayApp() {
   // running autosave does not spam the badge channel on every save.
   const hadNotesRef = useRef(false);
 
+  // Phase 5 — last reported smart-passthrough capture intent (MODE-04). The change
+  // gate for CAPTURE_INTENT: onChange fires on every pointer move, so we post to the
+  // content script ONLY when the derived `wantsCapture` boolean flips (mirrors
+  // hadNotesRef / the NOTES_CHANGED boundary post). Defaults false — the content
+  // script's forceCapture latch covers t=0 so a fresh overlay is still 'auto'.
+  const lastWantsCaptureRef = useRef(false);
+
   // Re-key epoch + in-flight guard (CR-01). `rekeyEpochRef` is a monotonically
   // increasing token bumped on every URL_PUSH that actually changes the key.
   // `isRestoringRef` is true from the moment a re-key is accepted until the new
@@ -196,6 +243,21 @@ export function OverlayApp() {
   // Autosave pipeline (RESEARCH Pattern 1): hash-gate, then (re)arm a trailing
   // debounce that snapshots the scene and writes it for the CURRENT key.
   const onChange: OnChange = (elements, appState, files) => {
+    // Phase 5 (MODE-04) — derive + post the smart-passthrough capture intent. This
+    // runs BEFORE the isRestoringRef early-return below because it is READ-ONLY
+    // (touches no save state) and MUST run even during a re-key restore, or a
+    // wantsCapture change around an SPA navigation would never be reported and the
+    // overlay's click-through state would stay stuck (Pitfall 5). Change-gated on
+    // lastWantsCaptureRef so the noisy per-pointer onChange collapses to one post
+    // per real flip (Pitfall 4); '*' targetOrigin per WR-01 (Chromium drops a pinned
+    // extension origin for this cross-process iframe). This is the ONLY place
+    // CAPTURE_INTENT is posted from the autosave path.
+    const wantsCapture = deriveWantsCapture(appState);
+    if (wantsCapture !== lastWantsCaptureRef.current) {
+      lastWantsCaptureRef.current = wantsCapture;
+      window.parent?.postMessage({ type: CAPTURE_INTENT, wantsCapture }, '*');
+    }
+
     // CR-01: while a re-key restore is in flight, `currentKeyRef` already points
     // at the NEW key but the canvas may still be showing the OLD page's scene
     // (the new scene has not been painted yet). Suppress autosave arming in that
@@ -286,7 +348,22 @@ export function OverlayApp() {
       // Only the CURRENT (not superseded) re-key may reopen the save path: a
       // stale restore that returned early above left `isRestoringRef` owned by
       // the newer re-key, so guard on the epoch before clearing.
-      if (epoch === rekeyEpochRef.current) isRestoringRef.current = false;
+      if (epoch === rekeyEpochRef.current) {
+        isRestoringRef.current = false;
+        // Phase 5 (Pitfall 5) — the restored scene is idle (Selection tool +
+        // empty selection), so the live capture intent is now false. If the
+        // last reported intent was still true from the PRE-navigation page,
+        // re-normalize + post CAPTURE_INTENT{false} so the overlay's click-through
+        // state is correct after the SPA re-key (onChange may not fire again until
+        // the user interacts). Read-only — touches no save state.
+        if (lastWantsCaptureRef.current) {
+          lastWantsCaptureRef.current = false;
+          window.parent?.postMessage(
+            { type: CAPTURE_INTENT, wantsCapture: false },
+            '*',
+          );
+        }
+      }
     }
   }
 
