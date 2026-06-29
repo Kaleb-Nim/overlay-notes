@@ -17,7 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes (completed 2026-06-25)
 - [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey) (completed 2026-06-28)
 - [x] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop (completed 2026-06-28)
-- [ ] **Phase 5: Smart Passthrough & Shortcut Discoverability** - In annotate mode, auto-pass clicks through to the page when nothing is being drawn or edited (tool+selection based), and surface the annotate↔browse keyboard shortcut on the toolbar control (post-v1.0 UX polish)
+- [x] **Phase 5: Smart Passthrough & Shortcut Discoverability** - In annotate mode, auto-pass clicks through to the page when nothing is being drawn or edited (tool+selection based), and surface the annotate↔browse keyboard shortcut on the toolbar control (post-v1.0 UX polish) (completed 2026-06-29)
 
 ## Phase Details
 
@@ -159,12 +159,12 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Browse mode is unchanged (always fully click-through), and both existing toggles — the toolbar button and Alt+Shift+E — keep working from every state.
   5. The mode-toggle shortcut (Alt+Shift+E, rendered platform-aware, e.g. ⌥⇧E on macOS) is shown next to the Annotate/Browse control so users discover it.
 
-**Plans**: 1/2 plans executed
+**Plans**: 2/2 plans complete
 
 Plans:
 
 - [x] 05-01-PLAN.md — Smart-passthrough engine: CAPTURE_INTENT triad, wantsCapture predicate, forceCapture latch + effective-pointerEvents + overloaded re-grab (MODE-04)
-- [ ] 05-02-PLAN.md — Toolbar third sub-state + platform-aware shortcut hint + smart-passthrough-validate.cjs harness + UAT (MODE-05, MODE-04)
+- [x] 05-02-PLAN.md — Toolbar third sub-state + platform-aware shortcut hint + smart-passthrough-validate.cjs harness + UAT (MODE-05, MODE-04)
 
 **UI hint**: yes
 
@@ -179,4 +179,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
-| 5. Smart Passthrough & Shortcut Discoverability | 1/2 | In Progress|  |
+| 5. Smart Passthrough & Shortcut Discoverability | 2/2 | Complete   | 2026-06-29 |
