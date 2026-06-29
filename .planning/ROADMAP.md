@@ -159,7 +159,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Browse mode is unchanged (always fully click-through), and both existing toggles — the toolbar button and Alt+Shift+E — keep working from every state.
   5. The mode-toggle shortcut (Alt+Shift+E, rendered platform-aware, e.g. ⌥⇧E on macOS) is shown next to the Annotate/Browse control so users discover it.
 
-**Plans**: TBD — created by /gsd-plan-phase
+**Plans**: 2 plans
+
+Plans:
+- [ ] 05-01-PLAN.md — Smart-passthrough engine: CAPTURE_INTENT triad, wantsCapture predicate, forceCapture latch + effective-pointerEvents + overloaded re-grab (MODE-04)
+- [ ] 05-02-PLAN.md — Toolbar third sub-state + platform-aware shortcut hint + smart-passthrough-validate.cjs harness + UAT (MODE-05, MODE-04)
 
 **UI hint**: yes
 
