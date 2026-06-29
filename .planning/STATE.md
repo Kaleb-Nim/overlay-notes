@@ -4,17 +4,17 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 05
 current_phase_name: smart-passthrough-shortcut
-status: planned
-stopped_at: "Phase 05 planned — 2 plans (smart-passthrough engine + toolbar hint/validation); plan-checker PASS"
-last_updated: "2026-06-29T03:08:43.000Z"
+status: executing
+stopped_at: Phase 05 planned — 2 plans (smart-passthrough engine + toolbar hint/validation); plan-checker PASS
+last_updated: "2026-06-29T08:15:54.812Z"
 last_activity: 2026-06-29
-last_activity_desc: Phase 05 planned (post-v1.0 UX polish — MODE-04/05)
+last_activity_desc: Phase 05 execution started
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 18
   completed_plans: 16
-  percent: 89
+  percent: 80
 ---
 
 # Project State
@@ -24,14 +24,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-06-25)
 
 **Core value:** Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to the content as you scroll and reappear when you come back.
-**Current focus:** Phase 05 — smart-passthrough-shortcut (planned)
+**Current focus:** Phase 05 — smart-passthrough-shortcut
 
 ## Current Position
 
-Phase: 05 (smart-passthrough-shortcut) — PLANNED
-Plan: 2 plans ready (wave 1 → wave 2)
-Status: Planned — ready to execute (`/gsd-execute-phase 05`)
-Last activity: 2026-06-29 — Phase 05 planned (plan-checker PASS)
+Phase: 05 (smart-passthrough-shortcut) — EXECUTING
+Plan: 1 of 2
+Status: Executing Phase 05
+Last activity: 2026-06-29 — Phase 05 execution started
 
 Progress: [████████░░] 80% (4/5 phases complete)
 
