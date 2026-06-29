@@ -132,6 +132,13 @@ export const SET_MODE = 'SET_MODE' as const;
 export interface SetModeMessage {
   type: typeof SET_MODE;
   mode: 'annotate' | 'browse';
+  // Phase 5 (O4) — OPTIONAL annotate sub-state for the toolbar's third indicator
+  // ("annotate · click-through"). meaningful only when mode === 'annotate':
+  // true => the overlay iframe is currently pointerEvents:'none' (idle-passthrough),
+  // false/absent => annotate is capturing. The toolbar (the only SET_MODE consumer
+  // since 03-05) reads it; popup/REPORT_STATE are untouched. isSetMode stays
+  // unchanged — an optional field needs no new validation (A5).
+  passthrough?: boolean;
 }
 
 /**
@@ -260,6 +267,54 @@ export function isNotesChanged(msg: unknown): msg is NotesChangedMessage {
     msg !== null &&
     (msg as { type?: unknown }).type === NOTES_CHANGED &&
     typeof (msg as { hasNotes?: unknown }).hasNotes === 'boolean'
+  );
+}
+
+/**
+ * Phase 5 — CAPTURE_INTENT: the overlay iframe -> content-script smart-passthrough
+ * signal (MODE-04). The overlay iframe is the only context that can see
+ * Excalidraw's live `appState`, so it DERIVES a `wantsCapture` boolean from the
+ * active tool + selection + in-progress fields (components/OverlayApp.tsx) and
+ * REQUESTS a capture/idle intent. It does NOT flip pointerEvents itself — the
+ * content script owns the iframe element and ENACTS the flip (effective =
+ * mode==='browse' ? 'none' : (forceCapture || wantsCapture ? 'auto' : 'none')).
+ *
+ * Change-gated on the OVERLAY side: posted only when the derived boolean flips
+ * (a `lastWantsCaptureRef`, mirroring `hadNotesRef`), so the noisy per-pointer
+ * `onChange` collapses to one post per real transition (Pitfall 4).
+ *
+ * Consumed on the EXISTING `onIframeMessage` listener in content.ts — NO new
+ * window 'message' listener, NO new teardown. The consumer is gated on
+ * `event.source === currentIframe.contentWindow` (the OVERLAY iframe only — the
+ * toolbar never emits it, mirroring the isNotesChanged overlay-source gate) PLUS
+ * `isCaptureIntent` BEFORE mutating state (WR-01/WR-02, mitigates T-05-01). It is
+ * deliberately NOT gated on `event.origin` — the sender runs in the HOST page's
+ * JS world, so `event.origin` is the host origin, never the extension's.
+ *
+ * `isCaptureIntent` is PAYLOAD-validating (checks `typeof wantsCapture ===
+ * 'boolean'`, mirroring isReportState/isNotesChanged, NOT the shape-only pattern):
+ * the V5 input-validation control for this overlay-iframe -> content host-JS-world
+ * boundary.
+ */
+export const CAPTURE_INTENT = 'CAPTURE_INTENT' as const;
+
+export interface CaptureIntentMessage {
+  type: typeof CAPTURE_INTENT;
+  wantsCapture: boolean;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * CAPTURE_INTENT AND whose `wantsCapture` is a boolean. The boolean-payload check
+ * is the V5 input-validation control for the smart-passthrough intent crossing the
+ * overlay-iframe -> content-script boundary (mitigates T-05-01).
+ */
+export function isCaptureIntent(msg: unknown): msg is CaptureIntentMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === CAPTURE_INTENT &&
+    typeof (msg as { wantsCapture?: unknown }).wantsCapture === 'boolean'
   );
 }
 
