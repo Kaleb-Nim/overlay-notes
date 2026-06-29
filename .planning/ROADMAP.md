@@ -159,10 +159,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Browse mode is unchanged (always fully click-through), and both existing toggles — the toolbar button and Alt+Shift+E — keep working from every state.
   5. The mode-toggle shortcut (Alt+Shift+E, rendered platform-aware, e.g. ⌥⇧E on macOS) is shown next to the Annotate/Browse control so users discover it.
 
-**Plans**: 2 plans
+**Plans**: 1/2 plans executed
 
 Plans:
-- [ ] 05-01-PLAN.md — Smart-passthrough engine: CAPTURE_INTENT triad, wantsCapture predicate, forceCapture latch + effective-pointerEvents + overloaded re-grab (MODE-04)
+
+- [x] 05-01-PLAN.md — Smart-passthrough engine: CAPTURE_INTENT triad, wantsCapture predicate, forceCapture latch + effective-pointerEvents + overloaded re-grab (MODE-04)
 - [ ] 05-02-PLAN.md — Toolbar third sub-state + platform-aware shortcut hint + smart-passthrough-validate.cjs harness + UAT (MODE-05, MODE-04)
 
 **UI hint**: yes
@@ -178,4 +179,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
-| 5. Smart Passthrough & Shortcut Discoverability | 0/? | Planning   | — |
+| 5. Smart Passthrough & Shortcut Discoverability | 1/2 | In Progress|  |
