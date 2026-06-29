@@ -1,5 +1,6 @@
 import {
   CLEAR_PAGE,
+  isCaptureIntent,
   isClearPage,
   isNotesChanged,
   isOverlayReady,
@@ -101,6 +102,17 @@ export default defineContentScript({
     // Phase 3 — the active annotate/browse mode the content script OWNS.
     // Re-initialized to 'annotate' on every overlay-on (MODE-03).
     let mode: 'annotate' | 'browse' = 'annotate';
+    // Phase 5 — smart-passthrough state (MODE-04). `wantsCapture` is the last
+    // CAPTURE_INTENT reported by the overlay iframe (derived from Excalidraw's live
+    // appState: a drawing tool / a selection / a mid-interaction => true). It
+    // defaults false. `forceCapture` is the latch that kills the two dead-end
+    // landmines: it starts true on EVERY annotate-enable (so a fresh overlay is
+    // 'auto' and the Excalidraw palette is reachable despite the default
+    // Selection+nothing being idle — Pitfall 2), and is released on the first
+    // demonstrated engagement (first CAPTURE_INTENT{true}); the toolbar button /
+    // Alt+Shift+E re-arm it to re-grab the canvas from idle-passthrough (Pitfall 3).
+    let wantsCapture = false;
+    let forceCapture = true;
 
     // Compute the normalized HOST-page key and post it to the overlay iframe.
     //
@@ -198,29 +210,87 @@ export default defineContentScript({
     // extension origin for these cross-process iframes). Each contentWindow is
     // null-guarded — a not-yet-mounted iframe simply misses this post and is primed
     // by its OVERLAY_READY handshake instead.
-    function postModeToIframes(m: 'annotate' | 'browse') {
-      const msg = { type: SET_MODE, mode: m } satisfies SetModeMessage;
+    function postModeToIframes(m: 'annotate' | 'browse', passthrough = false) {
+      const msg = { type: SET_MODE, mode: m, passthrough } satisfies SetModeMessage;
       currentIframe?.contentWindow?.postMessage(msg, '*');
       toolbarIframe?.contentWindow?.postMessage(msg, '*');
     }
 
-    // MODE OWNERSHIP (MODE-01/03): assign the new mode, flip pointerEvents on ONLY
-    // the main overlay iframe (THE click-through switch — 'auto' = annotate captures
-    // input, 'none' = browse lets clicks/selection pass through to the host while the
-    // drawings stay painted), then fan SET_MODE out to both iframes so each repaints
-    // its indicator. The toolbar iframe's pointerEvents is NEVER touched here — it
-    // stays 'auto' at all times so the toggle is reachable in browse mode too.
+    // Phase 5 (MODE-04) — compute the EFFECTIVE overlay-iframe pointerEvents from the
+    // mode + the smart-passthrough state. Browse ALWAYS wins as 'none' (D2 — browse
+    // is unchanged, fully click-through). In annotate, the iframe captures ('auto')
+    // iff the latch is armed (forceCapture, covers t=0 + re-grab) OR the overlay has
+    // demonstrated engagement (wantsCapture); otherwise it is idle-passthrough ('none').
+    function effectivePointerEvents(): 'auto' | 'none' {
+      if (mode === 'browse') return 'none';
+      return forceCapture || wantsCapture ? 'auto' : 'none';
+    }
+
+    // Phase 5 — broadcast the active mode + the annotate sub-state to BOTH iframes so
+    // the toolbar's third indicator ("annotate · click-through") is accurate. The
+    // passthrough flag is true only when annotate is currently idle-passthrough
+    // (effective 'none'); it is meaningless in browse (always false there).
+    function broadcastSubState() {
+      postModeToIframes(
+        mode,
+        effectivePointerEvents() === 'none' && mode === 'annotate',
+      );
+    }
+
+    // Phase 5 — apply the computed effective pointerEvents to the overlay iframe and
+    // fan the resulting sub-state out to the toolbar. Idempotent: setting the same
+    // pointerEvents is a no-op, so the change-gated CAPTURE_INTENT + this together
+    // need no debounce (Pitfall 4). The toolbar iframe's pointerEvents is NEVER
+    // touched (it stays 'auto' so the toggle is reachable in every sub-state).
+    function applyEffective() {
+      if (currentIframe) {
+        currentIframe.style.pointerEvents = effectivePointerEvents();
+      }
+      broadcastSubState();
+    }
+
+    // MODE OWNERSHIP (MODE-01/03 + Phase 5 MODE-04): assign the new mode and route
+    // the pointerEvents flip + the SET_MODE fan-out through applyEffective(). On
+    // entering annotate, RE-ARM the forceCapture latch (and clear the stale reported
+    // intent) so a fresh annotate is 'auto' and the Excalidraw palette is reachable
+    // even though the default tool is Selection+nothing (Pitfall 2). The toolbar
+    // iframe's pointerEvents is NEVER touched here — it stays 'auto' at all times so
+    // the toggle is reachable in browse mode and in idle-passthrough too.
     function setMode(next: 'annotate' | 'browse') {
       mode = next;
-      if (currentIframe) {
-        currentIframe.style.pointerEvents = next === 'annotate' ? 'auto' : 'none';
+      if (next === 'annotate') {
+        forceCapture = true;
+        wantsCapture = false;
       }
-      postModeToIframes(next);
+      applyEffective();
       // Phase 4 — setMode is the SINGLE choke point for every mode change (inbound
       // REQUEST_MODE_TOGGLE from the toolbar click / the overlay's forwarded
       // Alt+Shift+E, AND the host-capture hotkey), so reporting here updates the
-      // popup's read-only mode indicator on EVERY path with one call.
+      // popup's read-only mode indicator on EVERY path with one call. `mode` stays
+      // 'annotate'/'browse' only — the popup does not model the passthrough sub-state.
       reportState();
+    }
+
+    // Phase 5 (MODE-04 / D3 §5) — the OVERLOADED re-grab control. The toolbar button
+    // and the host Alt+Shift+E hotkey both route here so a single control always moves
+    // the user toward MORE canvas control until grabbed, then releases to browse — with
+    // NO dead-end (Pitfall 3, the re-grab landmine). From browse -> annotate (latch
+    // re-armed inside setMode). From annotate + idle-passthrough -> force-capture (grab
+    // the canvas so the user can click an existing drawing to edit it). From annotate +
+    // capturing -> browse (today's behavior).
+    function handleToggleRequest() {
+      if (mode === 'browse') {
+        setMode('annotate');
+        return;
+      }
+      if (effectivePointerEvents() === 'none') {
+        // annotate + idle-passthrough -> RE-GRAB the canvas (no dead-end).
+        forceCapture = true;
+        applyEffective();
+        return;
+      }
+      // annotate + capturing -> switch to browse.
+      setMode('browse');
     }
 
     // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
@@ -234,7 +304,11 @@ export default defineContentScript({
       if (e.altKey && e.shiftKey && e.code === 'KeyE') {
         e.preventDefault();
         e.stopPropagation();
-        setMode(mode === 'annotate' ? 'browse' : 'annotate');
+        // Phase 5 — route through the overloaded re-grab handler (D3 §5): from
+        // idle-passthrough this grabs the canvas instead of switching to browse, so
+        // the hotkey is the always-available re-grab affordance even when the overlay
+        // iframe is pointerEvents:none (this host-capture listener still fires).
+        handleToggleRequest();
       }
     }
 
@@ -292,6 +366,12 @@ export default defineContentScript({
         document.removeEventListener('keydown', onModeKeydown, true);
         cancelAnimationFrame(rafId);
         rafId = 0;
+        // Phase 5 — reset smart-passthrough state so the next overlay-on starts
+        // clean. The on-branch re-arm is covered by onMount's setMode('annotate')
+        // (which sets forceCapture=true / wantsCapture=false), but resetting here
+        // too keeps the module state consistent while the overlay is off.
+        wantsCapture = false;
+        forceCapture = true;
         // Phase 4 — overlayOn just became false; report so the SW updates the
         // tab's overlayOn (Trigger 7). Toggling OFF does NOT clear the badge — the
         // badge reflects the DB (saved notes), not the overlay's on/off state.
@@ -319,9 +399,31 @@ export default defineContentScript({
           return;
         if (isOverlayReady(event.data)) {
           sendUrlPush();
-          postModeToIframes(mode);
+          // Phase 5 — prime the requesting iframe with the correct mode AND the
+          // current annotate sub-state (broadcastSubState, not the bare
+          // postModeToIframes(mode)) so a late-mounting toolbar/overlay shows the
+          // right "annotate · click-through" indicator from first paint.
+          broadcastSubState();
         } else if (isRequestModeToggle(event.data)) {
-          setMode(mode === 'annotate' ? 'browse' : 'annotate');
+          // Phase 5 — the toolbar-click / forwarded-hotkey receiving end routes
+          // through the overloaded re-grab handler (D3 §5), same as onModeKeydown.
+          handleToggleRequest();
+        } else if (
+          isCaptureIntent(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Phase 5 (MODE-04) — the smart-passthrough consumer. ONLY the OVERLAY
+          // iframe (which owns Excalidraw's appState) emits CAPTURE_INTENT; gate on
+          // its contentWindow (mirrors the isNotesChanged overlay-source gate) +
+          // isCaptureIntent BEFORE mutating state (T-05-01). Record the reported
+          // intent; release the forceCapture latch on the FIRST demonstrated
+          // engagement (wantsCapture=true), after which the natural rule governs
+          // (idle => passthrough, engaged => capture); then re-apply the effective
+          // pointerEvents. No new listener, no new teardown — this rides
+          // onIframeMessage.
+          wantsCapture = event.data.wantsCapture;
+          if (wantsCapture && forceCapture) forceCapture = false;
+          applyEffective();
         } else if (
           isNotesChanged(event.data) &&
           event.source === currentIframe?.contentWindow
@@ -404,7 +506,9 @@ export default defineContentScript({
             position: 'fixed',
             top: '12px',
             right: '12px',
-            width: '190px',
+            // Phase 5 (O6) — widened from 190px to fit the ⌥⇧E hint + the
+            // "click-through" sub-state label rendered by the toolbar in Plan 05-02.
+            width: '250px',
             height: '46px',
             border: '0',
             margin: '0',
