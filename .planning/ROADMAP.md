@@ -17,6 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes (completed 2026-06-25)
 - [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey) (completed 2026-06-28)
 - [x] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop (completed 2026-06-28)
+- [ ] **Phase 5: Smart Passthrough & Shortcut Discoverability** - In annotate mode, auto-pass clicks through to the page when nothing is being drawn or edited (tool+selection based), and surface the annotate↔browse keyboard shortcut on the toolbar control (post-v1.0 UX polish)
 
 ## Phase Details
 
@@ -145,10 +146,27 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **UI hint**: yes
 
+### Phase 5: Smart Passthrough & Shortcut Discoverability
+
+**Goal**: In annotate mode the overlay stays out of the user's way — when they are not drawing or editing a selected element, clicks/scroll/text-selection reach the underlying page (the canvas does not capture the click or pan) — and the annotate↔browse keyboard shortcut is discoverable from the toolbar.
+**Depends on**: Phase 3 (mode toggle + always-interactive toolbar iframe), Phase 4 (per-tab state / popup mode indicator)
+**Requirements**: MODE-04, MODE-05
+**Success Criteria** (what must be TRUE):
+
+  1. In annotate mode with the Selection tool active and nothing selected, clicking, scrolling, and selecting text act on the underlying page (the overlay neither captures the click nor pans the canvas), while saved drawings stay visible.
+  2. In annotate mode, the overlay captures input whenever a drawing tool is active OR at least one element is selected — drawing new shapes and moving/resizing a selected element behave exactly as before.
+  3. After the canvas has gone idle-passthrough, the user can re-grab it to select and edit an existing drawing via a clear, discoverable affordance (no dead-end where existing drawings become uneditable).
+  4. Browse mode is unchanged (always fully click-through), and both existing toggles — the toolbar button and Alt+Shift+E — keep working from every state.
+  5. The mode-toggle shortcut (Alt+Shift+E, rendered platform-aware, e.g. ⌥⇧E on macOS) is shown next to the Annotate/Browse control so users discover it.
+
+**Plans**: TBD — created by /gsd-plan-phase
+
+**UI hint**: yes
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -156,3 +174,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
+| 5. Smart Passthrough & Shortcut Discoverability | 0/? | Planning   | — |

@@ -17,6 +17,8 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 - [ ] **MODE-01**: User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut
 - [ ] **MODE-02**: The current mode (annotate vs browse) is always visually obvious to the user
 - [ ] **MODE-03**: In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page
+- [ ] **MODE-04**: In annotate mode, when the Selection tool is active and no element is selected, the overlay is click-through so the user can use the page normally; capture resumes automatically when a drawing tool is active or an element is selected, and the user can re-grab the canvas to edit existing drawings (post-v1.0)
+- [ ] **MODE-05**: The annotate↔browse keyboard shortcut is discoverable from the toolbar control — shown alongside the Annotate/Browse label, rendered platform-aware (post-v1.0)
 
 ### Sketch tools
 
@@ -94,11 +96,13 @@ Which phases cover which requirements. Populated during roadmap creation.
 | MODE-03 | Phase 3 | Pending |
 | PERSIST-03 | Phase 4 | Pending |
 | PERSIST-04 | Phase 4 | Pending |
+| MODE-04 | Phase 5 | Pending |
+| MODE-05 | Phase 5 | Pending |
 
 **Coverage:**
 
-- v1 requirements: 14 total
-- Mapped to phases: 14 ✓
+- v1 requirements: 16 total (14 original + MODE-04/05 post-v1.0 UX polish)
+- Mapped to phases: 16 ✓
 - Unmapped: 0 ✓
 
 ---
