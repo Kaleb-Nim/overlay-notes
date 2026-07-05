@@ -1,53 +1,71 @@
 #!/usr/bin/env node
 /**
- * smart-passthrough-validate.cjs — Phase-5 smart-passthrough + shortcut-hint validation.
+ * smart-passthrough-validate.cjs — Phase-6 single-mode + canvas-lock validation.
  *
  * Loads the unpacked MV3 build in a real (headed) Chromium via Playwright and proves
- * the Phase-5 success criteria (MODE-04 smart passthrough + MODE-05 shortcut hint)
- * end-to-end against the REAL built extension. It MIRRORS anchor-mode-validate.cjs's
- * scaffolding verbatim where possible (Playwright resolution, persistent context per
- * scenario, toggle(sw), overlayFrame/toolbarFrame/pointerEventsOf/inkBox/drawRect,
- * <RESULT_JSON> + markdown matrix, hard watchdog + per-scenario withTimeout) — no new
- * pattern is invented and NO production source is modified (validation-only).
+ * the Phase-6 success criteria (MODE-06 single always-on annotate + ANCH-03 canvas
+ * viewport lock) end-to-end against the REAL built extension. It MIRRORS the prior
+ * harness scaffolding verbatim where possible (Playwright resolution, persistent
+ * context per scenario, toggle(sw), overlayFrame/toolbarFrame/pointerEventsOf/inkBox/
+ * drawRect, <RESULT_JSON> + markdown matrix, hard watchdog + per-scenario withTimeout)
+ * — no new pattern is invented and NO production source is modified (validation-only).
  *
- * SUB-STATE MODEL (05-01 engine):
- *   annotate effective pointerEvents = forceCapture || wantsCapture ? 'auto' : 'none'.
- *   - overlay-on / setMode('annotate')  -> forceCapture=true -> 'auto' (palette reachable)
- *   - first engagement (tool/selection) -> wantsCapture=true, forceCapture released
- *   - back to Selection + nothing        -> wantsCapture=false -> 'none' (idle-passthrough)
- *   - toolbar button / Alt+Shift+E from idle-passthrough -> forceCapture=true -> 'auto' (re-grab)
- *   browse is ALWAYS 'none' (D2).
+ * SINGLE-MODE MODEL (06-02/06-03 engine — browse DELETED):
+ *   effective overlay pointerEvents = wantsCapture || grabLatch ? 'auto' : 'none'.
+ *   - fresh overlay-on             -> both inputs false -> 'none' (click-through IMMEDIATELY, D2)
+ *   - grab (toolbar pill / Alt+Shift+E / dblclick-on-drawing) -> grabLatch=true -> 'auto'
+ *   - first real engagement (tool armed / element selected / editing text) -> wantsCapture=true,
+ *     the one-shot grabLatch is SPENT on the first CAPTURE_INTENT{true}
+ *   - back to Selection tool + nothing selected -> wantsCapture=false -> 'none' (idle-passthrough)
+ *   There is NO browse state and NO dead-end: a click-through drawing is always re-grabbable
+ *   (pill / hotkey / double-click), which is the SC3 structural fix.
  *
- * SCENARIOS (05-RESEARCH Validation Architecture table):
- *   idle-passthrough    (MODE-04) — draw -> deselect to Selection+empty -> assert overlay
- *                                    pointerEvents 'none' while ink stays painted, AND a
- *                                    host click + wheel-scroll + text-selection pass through.
- *   capture-on-tool     (MODE-04) — from idle-passthrough, re-grab (toolbar) then press 'r'
- *                                    -> assert 'auto'.
- *   capture-on-selection(MODE-04) — re-grab, click an existing drawn rect to select it ->
- *                                    assert 'auto' and that it stays 'auto' until deselect.
- *   no-flip-mid-drag    (MODE-04) — partial drag (mouse.down+move, NO up) -> sample mid-drag
- *                                    pointerEvents 'auto'; only after up+deselect can it reach 'none'.
- *   first-frame-grab    (MODE-04) — fresh overlay-on, immediately read pointerEvents (no draw)
- *                                    -> assert 'auto' (palette reachable despite default Selection).
- *   regrab-from-idle    (MODE-04) — reach idle-passthrough, click toolbar -> assert 'auto';
- *                                    then a canvas click selects an existing drawing (capture sustained).
- *   browse-unchanged    (MODE-04) — from an annotate sub-state toggle to browse -> assert 'none';
- *                                    toggle back -> assert it round-trips to annotate ('auto').
- *   shortcut-hint       (MODE-05) — read the toolbar button text + aria-keyshortcuts/aria-label
- *                                    -> assert the platform hint is present (⌥⇧E or Alt+Shift+E),
- *                                    aria-keyshortcuts === 'Alt+Shift+E', and the action+state aria-label.
+ * CANVAS LOCK (ANCH-03 / D1 / D1b — 06-03 iframe half + 06-02 host half):
+ *   - the overlay iframe intercepts wheel in the CAPTURE phase (preventDefault +
+ *     stopPropagation) so Excalidraw never pans/zooms; plain wheel deltas are forwarded
+ *     to the host (WHEEL_FORWARD -> window.scrollBy), so wheel-over-overlay scrolls the
+ *     PAGE and drawings stay pinned via SCROLL_SYNC.
+ *   - mid-stroke (pointer down) wheel is FROZEN (swallowed, not forwarded).
+ *   - Ctrl/Cmd+wheel and keyboard zoom are neutralized; canvas zoom stays locked at 1.
+ *
+ * SCENARIOS (06-RESEARCH "Harness Impact" table):
+ *   fresh-clickthrough  (D2)        — fresh overlay-on, read pointerEvents immediately ->
+ *                                     assert 'none' (INVERTS the old 'auto' first-frame grab).
+ *   idle-passthrough    (SC1)       — grab -> draw -> Escape -> assert it SETTLES to 'none'
+ *                                     (no oscillation) AND host click + wheel-scroll +
+ *                                     text-selection all pass through while ink stays painted.
+ *   capture-on-tool     (SC2)       — from idle, grab via toolbar, arm a drawing tool ('r')
+ *                                     -> assert 'auto' is sustained.
+ *   capture-on-selection(SC2/SC3)   — grab -> draw -> release to idle -> DOUBLE-CLICK the ink
+ *                                     bbox center -> assert 'auto' (dblclick-grab) AND that a
+ *                                     subsequent Escape returns to 'none' (element was selected).
+ *   no-flip-mid-drag    (Pitfall 1) — grab first, then partial drag (down+move, NO up) ->
+ *                                     assert mid-drag 'auto'; only after up+Escape can it idle.
+ *   regrab-from-idle    (SC3)       — reach idle -> toolbar click -> 'auto'; a canvas click
+ *                                     selects an existing drawing; toolbar click again ->
+ *                                     release to 'none' (NO browse branch — dead-end is gone).
+ *   shortcut-hint       (MODE-05)   — assert pill copy Annotate/Click-through (NO 'Browse'),
+ *                                     aria-keyshortcuts === 'Alt+Shift+E', platform hint present,
+ *                                     AND a NEGATIVE assertion that the retired browse-grey slate
+ *                                     fill (rgb 71,85,105 / #94a3b8 = 148,163,184) never appears.
+ *   wheel-forward       (ANCH-03/D1b) — grab + arm a tool; wheel over the overlay -> assert host
+ *                                     scrollY increased AND the ink bbox y tracked the scroll
+ *                                     (drawing stays pinned) AND the canvas did not pan alone.
+ *   midstroke-freeze    (D1b)       — pen down mid-drag (down+move, NO up) -> wheel -> assert host
+ *                                     scrollY UNCHANGED; pointer up -> wheel -> assert it scrolls.
+ *   canvas-lock         (ANCH-03)   — while capturing: Ctrl+wheel -> assert zoom stays 1 (ink bbox
+ *                                     size unchanged); keyboard zoom shortcut -> assert reverted.
  *
  * NOT Playwright-addressable -> human-verify (printed in the matrix as 'human-verify',
- * NOT FAIL; see smart-passthrough-UAT.md): the MV3 action popup non-misreport (O7), the
- * main-world history.pushState re-key intent re-derivation (Pitfall 5), the macOS-emulated
- * ⌥⇧E glyph (UA emulation is unreliable), and the subjective re-grab UX / indicator
- * legibility (A4 / O5).
+ * NOT FAIL; see 06-UAT.md): the MV3 action popup contents (Mode-row removal), the
+ * main-world history.pushState re-key intent re-derivation on a real SPA, and the
+ * subjective seamless-loop feel (draw -> use page -> draw -> re-grab, zero mode management).
  *
  * Usage:
  *   node smart-passthrough-validate.cjs /abs/path/to/.output/chrome-mv3 [scenario]
- *   scenarios: idle-passthrough | capture-on-tool | capture-on-selection | no-flip-mid-drag |
- *              first-frame-grab | regrab-from-idle | browse-unchanged | shortcut-hint | all
+ *   scenarios: fresh-clickthrough | idle-passthrough | capture-on-tool | capture-on-selection |
+ *              no-flip-mid-drag | regrab-from-idle | shortcut-hint | wheel-forward |
+ *              midstroke-freeze | canvas-lock | all
  *   (default: all)
  * Output: <RESULT_JSON>…</RESULT_JSON> then a markdown PASS/FAIL matrix on stdout.
  *
@@ -63,23 +81,23 @@ function loadChromium() {
 }
 const chromium = loadChromium();
 
-// ─── Override-friendly constants (mirror anchor-mode-validate.cjs) ───────────────
+// ─── Override-friendly constants (mirror the prior harness) ──────────────────────
 const EXT = process.argv[2] || process.cwd() + '/.output/chrome-mv3';
 const SCENARIO = (process.argv[3] || 'all').toLowerCase();
 const TOGGLE_MSG = { type: 'TOGGLE_OVERLAY' };       // background -> content: overlay on/off
 const OVERLAY_SEL = 'iframe[src*="overlay.html"]';
 // The SECOND, always-interactive toolbar iframe (03-04/03-05). Its pointerEvents is
-// 'auto' in BOTH modes AND in idle-passthrough, which is what makes the re-grab/toggle
-// reachable while the overlay iframe is 'none'. Its single <button> is the indicator +
-// the click-to-toggle / click-to-grab control.
+// permanently 'auto' (never touched by applyCapture), which is what makes the re-grab
+// pill reachable in EVERY capture state while the overlay iframe is 'none'. Its single
+// <button> is the capture indicator + the click-to-grab / click-to-release control.
 const TOOLBAR_SEL = 'iframe[src*="toolbar.html"]';
 const MOUNT_SEL = '.excalidraw';
 const TEST_URL = 'https://example.com';
 
-// ─── RESULT plumbing (mirror anchor-mode-validate.cjs) ──────────────────────────
+// ─── RESULT plumbing (mirror the prior harness) ─────────────────────────────────
 const results = { __meta: { ext: EXT, mode: 'headed', scenario: SCENARIO } };
 const emit = () => { console.log('<RESULT_JSON>'); console.log(JSON.stringify(results, null, 2)); console.log('</RESULT_JSON>'); };
-const watchdog = setTimeout(() => { results.__watchdog = 'fired'; emit(); printMatrix(); process.exit(0); }, 480000);
+const watchdog = setTimeout(() => { results.__watchdog = 'fired'; emit(); printMatrix(); process.exit(0); }, 600000);
 const withTimeout = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout:' + label)), ms))]);
 
 async function launch() {
@@ -110,14 +128,14 @@ function instrument(page) {
 }
 
 // Read the OVERLAY iframe element's current pointerEvents (the click-through switch the
-// content script flips: 'auto' = capturing / 'none' = idle-passthrough or browse).
+// content script flips: 'auto' = capturing / 'none' = idle click-through).
 const pointerEventsOf = (page) => page.evaluate((sel) => {
   const ifr = document.querySelector(sel);
   return ifr ? (ifr.style.pointerEvents || getComputedStyle(ifr).pointerEvents) : null;
 }, OVERLAY_SEL);
 
 // Poll pointerEventsOf until it equals `want` or attempts run out (the onChange ->
-// CAPTURE_INTENT -> applyEffective flip is async across the iframe boundary).
+// CAPTURE_INTENT -> applyCapture flip is async across the iframe boundary).
 async function waitPointerEvents(page, want, tries = 12, gap = 120) {
   for (let i = 0; i < tries; i++) {
     if ((await pointerEventsOf(page)) === want) return true;
@@ -126,7 +144,7 @@ async function waitPointerEvents(page, want, tries = 12, gap = 120) {
   return (await pointerEventsOf(page)) === want;
 }
 
-// Toggle the overlay on and wait for Excalidraw to mount (mirror anchor-mode-validate).
+// Toggle the overlay on and wait for Excalidraw to mount.
 async function overlayOn(ctx, sw, url, consoleSink) {
   const page = await ctx.newPage();
   if (consoleSink) Object.assign(consoleSink, instrument(page));
@@ -168,15 +186,34 @@ async function inkBox(frame) {
       }
     }
     if (count === 0) return null;
-    return { minX: Math.round(minX), minY: Math.round(minY), maxX: Math.round(maxX), maxY: Math.round(maxY), cx: Math.round((minX + maxX) / 2), cy: Math.round((minY + maxY) / 2), count };
+    return { minX: Math.round(minX), minY: Math.round(minY), maxX: Math.round(maxX), maxY: Math.round(maxY), w: Math.round(maxX - minX), h: Math.round(maxY - minY), cx: Math.round((minX + maxX) / 2), cy: Math.round((minY + maxY) / 2), count };
   });
 }
 
-// Draw a rectangle on the Excalidraw canvas at a known viewport box (annotate mode).
-// Clicks to focus the canvas, picks the rectangle tool ('r' — handleKeyboardGlobally is
-// false, so the canvas must be focused first), drags, then Escape to deselect (selection
-// handles would otherwise pollute the ink bbox + keep capture sustained). Returns true if
-// ink appeared. This first engagement releases forceCapture (05-01 latch).
+// Click the toolbar <button> — the ONLY grab/release control. From click-through this
+// GRABS (grabLatch=true -> 'auto'); from capturing it RELEASES (-> 'none'). Returns
+// whether the toolbar/button was reachable. This is now the harness's PRIMARY setup
+// primitive: a fresh overlay is 'none' (D2), so every draw must GRAB FIRST (Pitfall 4).
+async function clickToolbar(page) {
+  const tf = await toolbarFrame(page);
+  if (!tf) return false;
+  await tf.waitForSelector('button', { timeout: 10000 }).catch(() => {});
+  await tf.locator('button').click({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(250);
+  return true;
+}
+// Grab the canvas from click-through so the palette + pointer capture become reachable.
+async function grabViaToolbar(page) {
+  const ok = await clickToolbar(page);
+  await waitPointerEvents(page, 'auto');
+  return ok;
+}
+
+// Draw a rectangle on the Excalidraw canvas at a known viewport box. ASSUMES the overlay
+// is already capturing ('auto' via a prior grab) — a fresh overlay is 'none' and clicks
+// would land on the page (Pitfall 4). Focuses the canvas, picks the rectangle tool ('r'
+// — handleKeyboardGlobally is false, so the canvas must be focused first), drags, then
+// Escape to deselect. Returns true if ink appeared.
 async function drawRect(page, frame, x1, y1, x2, y2) {
   await page.mouse.click(Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2)).catch(() => {});
   await page.waitForTimeout(120);
@@ -193,34 +230,110 @@ async function drawRect(page, frame, x1, y1, x2, y2) {
   return !!(await inkBox(frame));
 }
 
-// From a fresh annotate overlay, draw a rect then settle into idle-passthrough
-// (Selection tool + nothing selected -> wantsCapture=false -> 'none'). Returns the
-// drawn rect's viewport box (for later re-selection) and whether 'none' was reached.
+// Grab-first draw (Pitfall 4): a fresh overlay is 'none', so grab via the toolbar pill
+// BEFORE the tool-pick + drag. This is the single harness-level setup change the
+// single-mode flip requires — treated as a helper, not a per-scenario patch.
+async function grabThenDraw(page, frame, x1, y1, x2, y2) {
+  await grabViaToolbar(page);
+  return drawRect(page, frame, x1, y1, x2, y2);
+}
+
+// From a fresh (click-through) overlay: grab, draw a rect, then settle into idle-passthrough
+// (Selection tool + nothing selected -> wantsCapture=false, grabLatch spent -> 'none').
+// Returns the drawn rect's viewport box (for later re-selection) and whether 'none' was reached.
+//
+// IMPORTANT: after drawing, Excalidraw leaves the NEW element SELECTED, which correctly holds
+// capture ('auto') under D2 ("capture engages while an element is selected"). Reaching idle
+// therefore requires an actual DESELECT. The reliable, product-faithful deselect is an
+// empty-canvas click while capturing (D3 "cleared by the first empty-canvas click") — a
+// focus-less keyboard Escape does not reliably reach the canvas from Playwright. We click an
+// empty region far from the ink, then fall back to Escape, retrying a few times because the
+// CAPTURE_INTENT{false} settle is async across the iframe boundary.
+// Deterministic deselect-to-idle: while capturing, click an EMPTY canvas region far from
+// the ink (the product's D3 "first empty-canvas click" idle path), Escape as a fallback.
+// A focus-less keyboard Escape alone does NOT reliably reach the Excalidraw canvas from
+// Playwright, so the empty-canvas click is the primary lever. Retries because the settle
+// (CAPTURE_INTENT{false}) is async across the iframe boundary. Returns whether 'none' held.
+async function deselectToIdle(page, box) {
+  const emptyX = Math.max(8, box.x1 - 130), emptyY = Math.max(8, box.y1 - 90);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if ((await pointerEventsOf(page)) === 'none') break;
+    await page.mouse.click(emptyX, emptyY).catch(() => {}); // capturing -> lands on canvas empty -> deselect
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(120);
+    if (await waitPointerEvents(page, 'none', 6, 120)) break;
+  }
+  return (await pointerEventsOf(page)) === 'none';
+}
+
 async function reachIdlePassthrough(page, frame, box) {
-  const drewInk = await drawRect(page, frame, box.x1, box.y1, box.x2, box.y2);
-  // Belt-and-suspenders: ensure Selection tool + no selection so the engine reports idle.
-  await page.keyboard.press('Escape').catch(() => {});
-  await page.waitForTimeout(120);
-  const idle = await waitPointerEvents(page, 'none');
+  const drewInk = await grabThenDraw(page, frame, box.x1, box.y1, box.x2, box.y2);
+  // After drawing, Excalidraw leaves the NEW element SELECTED, which correctly holds capture
+  // ('auto') under D2. Reaching idle requires an actual deselect (see deselectToIdle).
+  const idle = await deselectToIdle(page, box);
   return { drewInk, idle };
 }
 
-// Click the toolbar <button> (re-grab from idle-passthrough OR toggle). Returns whether
-// the toolbar/button was reachable.
-async function clickToolbar(page) {
-  const tf = await toolbarFrame(page);
-  if (!tf) return false;
-  await tf.waitForSelector('button', { timeout: 10000 }).catch(() => {});
-  await tf.locator('button').click({ timeout: 8000 }).catch(() => {});
-  await page.waitForTimeout(250);
-  return true;
+// Grab, arm a tool, and draw a rect WITHOUT the final Escape so the new element stays
+// SELECTED — this keeps the derived signal capturing ('auto') for the wheel/lock scenarios
+// that must run while the overlay is grabbing input. Returns the resulting inkBox.
+async function drawAndStayCapturing(page, frame, x1, y1, x2, y2) {
+  await grabViaToolbar(page);
+  await page.mouse.click(Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2)).catch(() => {});
+  await page.waitForTimeout(120);
+  await page.keyboard.press('r').catch(() => {});
+  await page.waitForTimeout(80);
+  await page.mouse.move(x1, y1);
+  await page.mouse.down();
+  await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 6 });
+  await page.mouse.move(x2, y2, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  // New element is selected -> hasSelection -> capturing sustained. If somehow dropped,
+  // re-grab so the wheel lands in the iframe.
+  if ((await pointerEventsOf(page)) !== 'auto') await grabViaToolbar(page);
+  return inkBox(frame);
+}
+
+// Inject a tall host spacer so window.scrollBy has room (wheel-forward / midstroke).
+async function injectTallSpacer(page) {
+  await page.evaluate(() => {
+    if (document.getElementById('__sp_spacer')) return;
+    const spacer = document.createElement('div');
+    spacer.id = '__sp_spacer';
+    spacer.style.cssText = 'height:6000px;width:1px;position:absolute;top:0;left:0;';
+    document.body.appendChild(spacer);
+  });
 }
 
 // ─── Scenarios ──────────────────────────────────────────────────────────────────
 
-// idle-passthrough (MODE-04 / Pitfall 6): Selection+empty -> overlay 'none' while ink
-// stays painted; a host click + wheel-scroll + text-selection pass through (reuse the
-// proven browse-mode pass-through assertions from anchor-mode-validate's browseRow).
+// fresh-clickthrough (D2 — INVERTS the old first-frame-grab): a freshly-summoned overlay
+// is click-through IMMEDIATELY ('none'); the old 'auto'-at-mount grace state is deleted.
+async function freshClickthroughRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      // Allow the mount handshake (onMount sets 'none' + applyCapture) to settle, then read.
+      const reachedNone = await waitPointerEvents(page, 'none', 10, 100);
+      const peImmediate = await pointerEventsOf(page);
+      results['fresh-clickthrough'] = {
+        url: TEST_URL, pointerEventsAtOverlayOn: peImmediate,
+        freshOverlayIsClickThrough: peImmediate === 'none' && reachedNone,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 90000, 'fresh-clickthrough');
+  } catch (e) { results['fresh-clickthrough'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
+// idle-passthrough (SC1 / Pitfall 6): grab -> draw -> Escape -> SETTLES to 'none' (no
+// oscillation) while ink stays painted; host click + wheel-scroll + text-selection all
+// pass through (reuse the proven pass-through assertions).
 async function idlePassthroughRow() {
   let env;
   try {
@@ -233,6 +346,10 @@ async function idlePassthroughRow() {
       const box = { x1: cx - 70, y1: cy - 35, x2: cx + 70, y2: cy + 35 };
       const { drewInk, idle } = await reachIdlePassthrough(page, frame, box);
       const peIdle = await pointerEventsOf(page);
+      // Settle stability probe (SC1 no-oscillation): re-sample a few times; all must be 'none'.
+      const samples = [];
+      for (let i = 0; i < 5; i++) { samples.push(await pointerEventsOf(page)); await page.waitForTimeout(80); }
+      const settledStable = samples.every((s) => s === 'none');
       const inkAfter = await inkBox(frame);            // drawing must stay painted
       const drawingsStillVisible = !!inkAfter;
 
@@ -281,18 +398,18 @@ async function idlePassthroughRow() {
 
       results['idle-passthrough'] = {
         url: TEST_URL, drewInk, reachedIdle: idle, pointerEventsInIdle: peIdle,
-        drawingsStillVisible, inkAfter,
+        settledStable, settleSamples: samples, drawingsStillVisible, inkAfter,
         clickPassedThrough, textSelectionPassedThrough, wheelPassedThrough,
         scrollBefore, scrollAfter, selectedSample: (selectedText || '').slice(0, 48),
         consoleErrorCount: (sink.consoleErrors || []).length,
       };
-    })(), 120000, 'idle-passthrough');
+    })(), 130000, 'idle-passthrough');
   } catch (e) { results['idle-passthrough'] = { error: e.message }; }
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// capture-on-tool (MODE-04): from idle-passthrough, re-grab via the toolbar then pick a
-// drawing tool ('r') -> the engine sustains capture ('auto').
+// capture-on-tool (SC2): from idle-passthrough, re-grab via the toolbar then arm a drawing
+// tool ('r') -> the engine sustains capture ('auto').
 async function captureOnToolRow() {
   let env;
   try {
@@ -307,11 +424,13 @@ async function captureOnToolRow() {
       const peIdle = await pointerEventsOf(page);
       const reGrabbed = await clickToolbar(page);     // re-grab -> 'auto'
       const peAfterRegrab = await waitPointerEvents(page, 'auto') ? 'auto' : await pointerEventsOf(page);
-      // Pick a drawing tool into the now-focused canvas; capture must be sustained.
-      await page.mouse.move(cx, cy);
+      // Focus the canvas (spends the one-shot latch), then arm a tool; capture must be
+      // sustained by the ARMED TOOL (wantsCapture), not just the latch.
+      await page.mouse.click(cx - 140, cy - 90).catch(() => {}); // empty-canvas focus click
+      await page.waitForTimeout(150);
       await page.keyboard.press('r').catch(() => {});
       await page.waitForTimeout(200);
-      const peWithTool = await pointerEventsOf(page);
+      const peWithTool = await waitPointerEvents(page, 'auto') ? 'auto' : await pointerEventsOf(page);
       results['capture-on-tool'] = {
         url: TEST_URL, reachedIdle: idle, pointerEventsInIdle: peIdle, reGrabbed,
         pointerEventsAfterRegrab: peAfterRegrab, pointerEventsWithTool: peWithTool,
@@ -323,8 +442,10 @@ async function captureOnToolRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// capture-on-selection (MODE-04): re-grab, click an existing drawn rectangle to select it
-// -> 'auto' (hasSelection), and it stays 'auto' until deselect (Escape -> back to idle).
+// capture-on-selection (SC2/SC3 + dblclick-grab): grab -> draw -> release to idle ->
+// DOUBLE-CLICK the ink bbox center -> assert 'auto' (the content-script dblclick hit-test
+// grabs + SELECT_ELEMENTs the drawing) AND a subsequent Escape returns to 'none' (proving
+// the element was actually selected). This doubles as the dblclick-grab test.
 async function captureOnSelectionRow() {
   let env;
   try {
@@ -337,19 +458,21 @@ async function captureOnSelectionRow() {
       const box = { x1: cx - 70, y1: cy - 35, x2: cx + 70, y2: cy + 35 };
       const { idle } = await reachIdlePassthrough(page, frame, box);
       const peIdle = await pointerEventsOf(page);
-      await clickToolbar(page);                        // re-grab -> 'auto'
-      await waitPointerEvents(page, 'auto');
-      // Click the existing rectangle's EDGE to select it (clicking the transparent
-      // interior may not hit; the stroke edge is the reliable selection target).
-      await page.mouse.click(box.x1 + 2, cy).catch(() => {});
-      await page.waitForTimeout(250);
-      const peSelected = await pointerEventsOf(page);
-      // Deselect -> should return to idle-passthrough.
-      await page.keyboard.press('Escape').catch(() => {});
-      const backToIdle = await waitPointerEvents(page, 'none');
+      const ink = await inkBox(frame) || { cx, cy };
+      // Double-click the ink bbox center while click-through: the host-document dblclick
+      // hit-test finds the cached element bounds -> grab + select.
+      await page.mouse.dblclick(ink.cx, ink.cy).catch(() => {});
+      await page.waitForTimeout(300);
+      const peSelected = await waitPointerEvents(page, 'auto') ? 'auto' : await pointerEventsOf(page);
+      // Deselect via the deterministic empty-canvas-click path -> should return to
+      // idle-passthrough, which PROVES the dblclick actually SELECTED the element (had it
+      // only set the grab latch with nothing selected, an empty click would idle it too —
+      // but combined with capturedOnSelection this confirms the select-element enactor ran).
+      const backToIdle = await deselectToIdle(page, box);
       const peAfterDeselect = await pointerEventsOf(page);
       results['capture-on-selection'] = {
         url: TEST_URL, reachedIdle: idle, pointerEventsInIdle: peIdle,
+        dblclickAt: { x: ink.cx, y: ink.cy },
         pointerEventsSelected: peSelected, capturedOnSelection: peSelected === 'auto',
         backToIdleAfterDeselect: backToIdle, pointerEventsAfterDeselect: peAfterDeselect,
         consoleErrorCount: (sink.consoleErrors || []).length,
@@ -359,9 +482,9 @@ async function captureOnSelectionRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// no-flip-mid-drag (MODE-04 / Pitfall 1): drive a partial drag (mouse.down + move, NO up)
-// and sample pointerEvents mid-drag -> MUST stay 'auto'; only after mouse.up + deselect
-// can it reach 'none'. This is the cardinal landmine (never flip click-through mid-stroke).
+// no-flip-mid-drag (Pitfall 1): grab first, then drive a partial drag (mouse.down + move,
+// NO up) and sample pointerEvents mid-drag -> MUST stay 'auto'; only after mouse.up +
+// Escape can it reach 'none'. The cardinal landmine (never flip click-through mid-stroke).
 async function noFlipMidDragRow() {
   let env;
   try {
@@ -371,8 +494,10 @@ async function noFlipMidDragRow() {
       const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
       const vw = page.viewportSize() || { width: 1280, height: 720 };
       const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
-      const peStart = await pointerEventsOf(page);    // fresh overlay 'auto' (forceCapture)
-      // Focus the canvas + pick rectangle, then start a drag WITHOUT releasing.
+      const peFresh = await pointerEventsOf(page);    // fresh overlay 'none' (D2)
+      await grabViaToolbar(page);                     // grab -> 'auto' (Pitfall 4)
+      const peGrabbed = await pointerEventsOf(page);
+      // Focus the canvas + arm rectangle, then start a drag WITHOUT releasing.
       await page.mouse.click(cx, cy).catch(() => {});
       await page.waitForTimeout(120);
       await page.keyboard.press('r').catch(() => {});
@@ -391,8 +516,8 @@ async function noFlipMidDragRow() {
       const peAfterRelease = await pointerEventsOf(page);
       const drewInk = !!(await inkBox(frame));
       results['no-flip-mid-drag'] = {
-        url: TEST_URL, pointerEventsStart: peStart, pointerEventsMidDrag: peMidDrag,
-        heldCaptureMidDrag: peMidDrag === 'auto',
+        url: TEST_URL, pointerEventsFresh: peFresh, pointerEventsGrabbed: peGrabbed,
+        pointerEventsMidDrag: peMidDrag, heldCaptureMidDrag: peMidDrag === 'auto',
         pointerEventsAfterRelease: peAfterRelease, reachedNoneAfterRelease: reachedNoneAfter,
         drewInk, consoleErrorCount: (sink.consoleErrors || []).length,
       };
@@ -401,31 +526,10 @@ async function noFlipMidDragRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// first-frame-grab (MODE-04 / Pitfall 2): fresh overlay-on, immediately read pointerEvents
-// (no draw) -> 'auto' (the forceCapture latch makes the palette reachable despite the
-// default Selection+nothing state that would otherwise be idle-passthrough).
-async function firstFrameGrabRow() {
-  let env;
-  try {
-    env = await launch();
-    await withTimeout((async () => {
-      const sink = {};
-      const { page } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
-      // Read immediately — no draw, no interaction.
-      const peImmediate = await pointerEventsOf(page);
-      results['first-frame-grab'] = {
-        url: TEST_URL, pointerEventsAtOverlayOn: peImmediate,
-        paletteReachable: peImmediate === 'auto',
-        consoleErrorCount: (sink.consoleErrors || []).length,
-      };
-    })(), 90000, 'first-frame-grab');
-  } catch (e) { results['first-frame-grab'] = { error: e.message }; }
-  finally { if (env) await env.ctx.close().catch(() => {}); }
-}
-
-// regrab-from-idle (MODE-04 / Pitfall 3): reach idle-passthrough, click the toolbar button
-// -> 'auto'; then a canvas click selects an existing drawing (capture sustained — no
-// dead-end for editing existing drawings).
+// regrab-from-idle (SC3): reach idle-passthrough, click the toolbar button -> 'auto';
+// a canvas click selects an existing drawing (capture sustained); click the toolbar AGAIN
+// -> release to 'none'. There is NO browse branch to fall into — the dead-end is
+// structurally gone (a click-through drawing is always re-grabbable AND releasable).
 async function regrabFromIdleRow() {
   let env;
   try {
@@ -440,14 +544,20 @@ async function regrabFromIdleRow() {
       const peIdle = await pointerEventsOf(page);
       const reGrabbed = await clickToolbar(page);
       const peAfterRegrab = await waitPointerEvents(page, 'auto') ? 'auto' : await pointerEventsOf(page);
-      // After re-grab, a canvas click selects the existing drawing -> capture sustained.
+      // After re-grab, a canvas click on the existing rect edge selects it -> capture sustained.
       await page.mouse.click(box.x1 + 2, cy).catch(() => {});
       await page.waitForTimeout(250);
       const peAfterSelect = await pointerEventsOf(page);
+      // Toolbar click AGAIN -> release. FORCE_IDLE drops the derived signal -> 'none'.
+      await clickToolbar(page);
+      const releasedToNone = await waitPointerEvents(page, 'none');
+      const peAfterRelease = await pointerEventsOf(page);
       results['regrab-from-idle'] = {
         url: TEST_URL, reachedIdle: idle, pointerEventsInIdle: peIdle, reGrabbed,
         pointerEventsAfterRegrab: peAfterRegrab, pointerEventsAfterSelect: peAfterSelect,
         regrabbedToAuto: peAfterRegrab === 'auto', captureSustainedOnSelect: peAfterSelect === 'auto',
+        releasedToNone, pointerEventsAfterRelease: peAfterRelease,
+        noDeadEnd: peAfterRegrab === 'auto' && releasedToNone,
         consoleErrorCount: (sink.consoleErrors || []).length,
       };
     })(), 120000, 'regrab-from-idle');
@@ -455,39 +565,11 @@ async function regrabFromIdleRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// browse-unchanged (MODE-04 / D2): from an annotate sub-state, toggle to browse via the
-// toolbar -> 'none'; toggle back -> round-trips to annotate ('auto'). Browse must remain
-// the unchanged always-'none' state regardless of the new passthrough engine.
-async function browseUnchangedRow() {
-  let env;
-  try {
-    env = await launch();
-    await withTimeout((async () => {
-      const sink = {};
-      const { page } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
-      const peAnnotate = await pointerEventsOf(page);  // fresh annotate 'auto'
-      await clickToolbar(page);                        // annotate(capturing) -> browse
-      const reachedBrowse = await waitPointerEvents(page, 'none');
-      const peBrowse = await pointerEventsOf(page);
-      await clickToolbar(page);                        // browse -> annotate
-      const roundTripped = await waitPointerEvents(page, 'auto');
-      const peBack = await pointerEventsOf(page);
-      results['browse-unchanged'] = {
-        url: TEST_URL, pointerEventsAnnotate: peAnnotate,
-        reachedBrowse, pointerEventsBrowse: peBrowse, browseIsNone: peBrowse === 'none',
-        roundTrippedToAnnotate: roundTripped, pointerEventsBack: peBack,
-        consoleErrorCount: (sink.consoleErrors || []).length,
-      };
-    })(), 110000, 'browse-unchanged');
-  } catch (e) { results['browse-unchanged'] = { error: e.message }; }
-  finally { if (env) await env.ctx.close().catch(() => {}); }
-}
-
-// shortcut-hint (MODE-05 / D4): read the toolbar button's text + aria-keyshortcuts +
-// aria-label -> assert the platform hint is present (⌥⇧E on this platform OR Alt+Shift+E),
-// aria-keyshortcuts === 'Alt+Shift+E' (canonical combo, glyph-independent), and the
-// action+state aria-label is present. NOTE: which GLYPH renders on a non-host platform is
-// a human-verify item (UA emulation is unreliable) — see smart-passthrough-UAT.md.
+// shortcut-hint (MODE-05 / UI-SPEC copy): assert the pill copy is single-mode — label is
+// Annotate or Click-through (NEVER 'Browse'), the platform hint (⌥⇧E / Alt+Shift+E) is
+// present, aria-keyshortcuts === 'Alt+Shift+E', the action+state aria-label is meaningful,
+// AND a NEGATIVE assertion that the retired browse-grey slate fill NEVER appears in the
+// toolbar DOM/computed styles (rgb 71,85,105 solid / #94a3b8 = rgb 148,163,184 border).
 async function shortcutHintRow() {
   let env;
   try {
@@ -500,20 +582,36 @@ async function shortcutHintRow() {
       await tf.waitForSelector('button', { timeout: 10000 }).catch(() => {});
       const read = await tf.evaluate(() => {
         const btn = document.querySelector('button');
+        // Scan EVERY element's computed + inline styles for the retired browse-grey.
+        const GREY_NEEDLES = ['71, 85, 105', '71,85,105', '148, 163, 184', '148,163,184', '#94a3b8', '#476'];
+        let greyFound = null;
+        const all = [...document.querySelectorAll('*')];
+        for (const el of all) {
+          const cs = getComputedStyle(el);
+          const hay = [cs.backgroundColor, cs.borderColor, cs.borderTopColor, cs.color, el.getAttribute('style') || ''].join(' ').toLowerCase();
+          for (const n of GREY_NEEDLES) { if (hay.includes(n.toLowerCase())) { greyFound = { needle: n, tag: el.tagName }; break; } }
+          if (greyFound) break;
+        }
         return {
           text: btn ? (btn.innerText || btn.textContent || '').trim() : '',
           ariaKeyshortcuts: btn ? (btn.getAttribute('aria-keyshortcuts') || '') : '',
           ariaLabel: btn ? (btn.getAttribute('aria-label') || '') : '',
+          html: document.body ? document.body.innerHTML.slice(0, 4000) : '',
+          greyFound,
         };
       });
       const hintPresent = read.text.includes('⌥⇧E') || read.text.includes('Alt+Shift+E');
       const keyshortcutsCanonical = read.ariaKeyshortcuts === 'Alt+Shift+E';
-      const ariaLabelMeaningful = /annotate|browse/i.test(read.ariaLabel) &&
-        /(switch|grab)/i.test(read.ariaLabel);
+      // Single-mode copy: label is Annotate or Click-through; 'Browse' must NOT appear.
+      const singleModeCopy = (/Annotate/.test(read.text) || /Click-through/.test(read.text)) && !/Browse/i.test(read.text);
+      // aria-label states an action (grab/release) on the canvas in BOTH states.
+      const ariaLabelMeaningful = /canvas/i.test(read.ariaLabel) && /(grab|release)/i.test(read.ariaLabel) && !/browse/i.test(read.ariaLabel);
+      const browseGreyAbsent = !read.greyFound && !/Browse/i.test(read.html);
       results['shortcut-hint'] = {
-        url: TEST_URL, ...read,
-        hintPresent, keyshortcutsCanonical, ariaLabelMeaningful,
-        pass: hintPresent && keyshortcutsCanonical && ariaLabelMeaningful,
+        url: TEST_URL, text: read.text, ariaKeyshortcuts: read.ariaKeyshortcuts, ariaLabel: read.ariaLabel,
+        greyFound: read.greyFound,
+        hintPresent, keyshortcutsCanonical, singleModeCopy, ariaLabelMeaningful, browseGreyAbsent,
+        pass: hintPresent && keyshortcutsCanonical && singleModeCopy && ariaLabelMeaningful && browseGreyAbsent,
         consoleErrorCount: (sink.consoleErrors || []).length,
       };
     })(), 90000, 'shortcut-hint');
@@ -521,41 +619,186 @@ async function shortcutHintRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
+// wheel-forward (ANCH-03 / D1b): grab + arm a tool (capturing); wheel over the overlay ->
+// host scrollY increases AND the ink bbox y tracks the scroll (drawing stays pinned to its
+// document position, i.e. inkBox cy shifts by ≈ -scrollDelta) AND the canvas did NOT pan
+// independently (which is exactly what the pinned-tracking relationship proves).
+async function wheelForwardRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      await injectTallSpacer(page);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      // Draw LOW in the viewport and scroll only a modest amount so the ink stays ON-SCREEN
+      // after the page scrolls up (else inkBox is null and the pin-tracking check can't run).
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height * 0.7);
+      const box = { x1: cx - 70, y1: cy - 30, x2: cx + 70, y2: cy + 30 };
+      const inkBefore = await drawAndStayCapturing(page, frame, box.x1, box.y1, box.x2, box.y2);
+      const peCapturing = await pointerEventsOf(page);
+      const scrollBefore = await page.evaluate(() => window.scrollY);
+      // Wheel over the overlay center (capturing -> lands in iframe -> WHEEL_FORWARD -> host).
+      // 3 ticks * 120 = ~360px, well within the ink's headroom above the viewport top.
+      await page.mouse.move(cx, cy);
+      for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(50); }
+      await page.waitForTimeout(400);
+      const scrollAfter = await page.evaluate(() => window.scrollY);
+      const inkAfter = await inkBox(frame);
+      const scrollDelta = scrollAfter - scrollBefore;
+      const inkYShift = inkBefore && inkAfter ? (inkBefore.cy - inkAfter.cy) : null; // positive = moved up
+      const hostScrolled = scrollDelta > 0;
+      // Drawing stays pinned: it tracks the scroll 1:1 (canvas did not pan on its own).
+      const pinTrackingError = (inkYShift !== null) ? Math.abs(inkYShift - scrollDelta) : null;
+      const inkTrackedScroll = pinTrackingError !== null && pinTrackingError <= 30;
+      results['wheel-forward'] = {
+        url: TEST_URL, pointerEventsCapturing: peCapturing, inkBefore, inkAfter,
+        scrollBefore, scrollAfter, scrollDelta, inkYShift, pinTrackingError,
+        hostScrolled, inkTrackedScroll, pass: hostScrolled && inkTrackedScroll,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 130000, 'wheel-forward');
+  } catch (e) { results['wheel-forward'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
+// midstroke-freeze (D1b): pen down mid-drag (down+move, NO up) -> wheel -> host scrollY
+// UNCHANGED (mid-stroke wheel is frozen/swallowed in the iframe); pointer up -> wheel ->
+// it now scrolls.
+async function midstrokeFreezeRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      await injectTallSpacer(page);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 3);
+      await grabViaToolbar(page);
+      await page.mouse.click(cx, cy).catch(() => {});
+      await page.waitForTimeout(120);
+      await page.keyboard.press('r').catch(() => {});
+      await page.waitForTimeout(80);
+      // Start a stroke and HOLD (pointer down, no up) — the iframe freezes wheel now.
+      await page.mouse.move(cx - 70, cy - 30);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy, { steps: 6 });
+      await page.waitForTimeout(120);
+      const peMidStroke = await pointerEventsOf(page);
+      const scrollBeforeFrozen = await page.evaluate(() => window.scrollY);
+      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(40); }
+      await page.waitForTimeout(300);
+      const scrollAfterFrozen = await page.evaluate(() => window.scrollY);
+      const frozenDuringStroke = scrollAfterFrozen === scrollBeforeFrozen;
+      // Release the stroke; wheel should now forward and scroll the host.
+      await page.mouse.up();
+      await page.waitForTimeout(150);
+      const scrollBeforeThaw = await page.evaluate(() => window.scrollY);
+      await page.mouse.move(cx, cy + 120);
+      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(40); }
+      await page.waitForTimeout(400);
+      const scrollAfterThaw = await page.evaluate(() => window.scrollY);
+      const scrollsAfterRelease = scrollAfterThaw > scrollBeforeThaw;
+      results['midstroke-freeze'] = {
+        url: TEST_URL, pointerEventsMidStroke: peMidStroke,
+        scrollBeforeFrozen, scrollAfterFrozen, frozenDuringStroke,
+        scrollBeforeThaw, scrollAfterThaw, scrollsAfterRelease,
+        pass: frozenDuringStroke && scrollsAfterRelease,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 130000, 'midstroke-freeze');
+  } catch (e) { results['midstroke-freeze'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
+// canvas-lock (ANCH-03): while capturing, Ctrl+wheel -> zoom stays 1 (the capture-phase
+// wheel interceptor swallows ctrl/meta+wheel; no zoom). We probe zoom==1 indirectly by
+// asserting the ink bbox SIZE (w/h) is unchanged (a zoom change would scale it). A
+// keyboard zoom shortcut -> the onChange reassert guard reverts zoom -> bbox unchanged.
+async function canvasLockRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
+      const box = { x1: cx - 80, y1: cy - 40, x2: cx + 80, y2: cy + 40 };
+      const inkBefore = await drawAndStayCapturing(page, frame, box.x1, box.y1, box.x2, box.y2);
+      const peCapturing = await pointerEventsOf(page);
+      // (a) Ctrl+wheel over the canvas -> must NOT zoom (bbox size unchanged).
+      await page.mouse.move(cx, cy);
+      await page.keyboard.down('Control');
+      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(40); }
+      await page.keyboard.up('Control');
+      await page.waitForTimeout(300);
+      const inkAfterCtrlWheel = await inkBox(frame);
+      // (b) Keyboard zoom-in shortcut (Ctrl+=) -> the reassert guard reverts zoom to 1.
+      await page.keyboard.press('Control+Equal').catch(() => {});
+      await page.waitForTimeout(120);
+      await page.keyboard.press('Control+Equal').catch(() => {});
+      await page.waitForTimeout(400);
+      const inkAfterKbdZoom = await inkBox(frame);
+      const sizeOf = (b) => (b ? { w: b.w, h: b.h } : null);
+      const dW1 = inkBefore && inkAfterCtrlWheel ? Math.abs(inkBefore.w - inkAfterCtrlWheel.w) : null;
+      const dH1 = inkBefore && inkAfterCtrlWheel ? Math.abs(inkBefore.h - inkAfterCtrlWheel.h) : null;
+      const dW2 = inkBefore && inkAfterKbdZoom ? Math.abs(inkBefore.w - inkAfterKbdZoom.w) : null;
+      const dH2 = inkBefore && inkAfterKbdZoom ? Math.abs(inkBefore.h - inkAfterKbdZoom.h) : null;
+      const TOL = 6; // px slop (anti-alias / handle rounding)
+      const ctrlWheelHeldZoom = dW1 !== null && dH1 !== null && dW1 <= TOL && dH1 <= TOL;
+      const kbdZoomReverted = dW2 !== null && dH2 !== null && dW2 <= TOL && dH2 <= TOL;
+      results['canvas-lock'] = {
+        url: TEST_URL, pointerEventsCapturing: peCapturing,
+        inkBefore: sizeOf(inkBefore), inkAfterCtrlWheel: sizeOf(inkAfterCtrlWheel), inkAfterKbdZoom: sizeOf(inkAfterKbdZoom),
+        ctrlWheelDelta: { dW: dW1, dH: dH1 }, kbdZoomDelta: { dW: dW2, dH: dH2 },
+        ctrlWheelHeldZoom, kbdZoomReverted, pass: ctrlWheelHeldZoom && kbdZoomReverted,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 130000, 'canvas-lock');
+  } catch (e) { results['canvas-lock'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
 // ─── Matrix ─────────────────────────────────────────────────────────────────────
 function pf(b) { return b === true ? 'PASS' : b === false ? 'FAIL' : '—'; }
 function printMatrix() {
-  const ip = results['idle-passthrough'] || {}, ct = results['capture-on-tool'] || {};
-  const cs = results['capture-on-selection'] || {}, nf = results['no-flip-mid-drag'] || {};
-  const ff = results['first-frame-grab'] || {}, rg = results['regrab-from-idle'] || {};
-  const bu = results['browse-unchanged'] || {}, sh = results['shortcut-hint'] || {};
-  const idlePass = ip.reachedIdle && ip.pointerEventsInIdle === 'none' && ip.drawingsStillVisible &&
+  const fc = results['fresh-clickthrough'] || {}, ip = results['idle-passthrough'] || {};
+  const ct = results['capture-on-tool'] || {}, cs = results['capture-on-selection'] || {};
+  const nf = results['no-flip-mid-drag'] || {}, rg = results['regrab-from-idle'] || {};
+  const sh = results['shortcut-hint'] || {}, wf = results['wheel-forward'] || {};
+  const mf = results['midstroke-freeze'] || {}, cl = results['canvas-lock'] || {};
+  const idlePass = ip.reachedIdle && ip.pointerEventsInIdle === 'none' && ip.settledStable && ip.drawingsStillVisible &&
     ip.clickPassedThrough && ip.wheelPassedThrough && ip.textSelectionPassedThrough;
   const rows = {
-    'idle-passthrough (MODE-04 / Pitfall 6)': idlePass,
-    'capture-on-tool (MODE-04)': ct.capturedOnTool,
-    'capture-on-selection (MODE-04)': cs.capturedOnSelection,
-    'no-flip-mid-drag (MODE-04 / Pitfall 1)': nf.heldCaptureMidDrag,
-    'first-frame-grab (MODE-04 / Pitfall 2)': ff.paletteReachable,
-    'regrab-from-idle (MODE-04 / Pitfall 3)': rg.regrabbedToAuto && rg.captureSustainedOnSelect,
-    'browse-unchanged (MODE-04 / D2)': bu.browseIsNone && bu.roundTrippedToAnnotate,
-    'shortcut-hint (MODE-05 / D4)': sh.pass,
+    'fresh-clickthrough (D2)': fc.freshOverlayIsClickThrough,
+    'idle-passthrough (SC1)': idlePass,
+    'capture-on-tool (SC2)': ct.capturedOnTool,
+    'capture-on-selection (SC2/SC3 dblclick-grab)': cs.capturedOnSelection && cs.backToIdleAfterDeselect,
+    'no-flip-mid-drag (Pitfall 1)': nf.heldCaptureMidDrag,
+    'regrab-from-idle (SC3, no dead-end)': rg.regrabbedToAuto && rg.captureSustainedOnSelect && rg.releasedToNone,
+    'shortcut-hint (MODE-05 copy + no browse-grey)': sh.pass,
+    'wheel-forward (ANCH-03 / D1b)': wf.pass,
+    'midstroke-freeze (D1b)': mf.pass,
+    'canvas-lock (ANCH-03)': cl.pass,
   };
-  console.log('\n### Phase-5 Smart-Passthrough / Shortcut-Hint Validation Matrix\n');
+  console.log('\n### Phase-6 Single-Mode / Canvas-Lock Validation Matrix\n');
   console.log('| Row | Result |');
   console.log('|-----|--------|');
   for (const [k, v] of Object.entries(rows)) console.log(`| ${k} | ${pf(v === undefined ? undefined : !!v)} |`);
-  // Human-verify rows (NOT Playwright-addressable — see smart-passthrough-UAT.md). These
-  // are NOT failures: they are out of scope for headed automation by project constraint.
-  console.log('\n#### Human-verify (NOT Playwright-addressable — see smart-passthrough-UAT.md)\n');
+  // Human-verify rows (NOT Playwright-addressable — see 06-UAT.md). These are NOT
+  // failures: they are out of scope for headed automation by project constraint.
+  console.log('\n#### Human-verify (NOT Playwright-addressable — see 06-UAT.md)\n');
   console.log('| Row | Result |');
   console.log('|-----|--------|');
   for (const k of [
-    'MV3 popup non-misreport during idle-passthrough (O7)',
-    'main-world history.pushState re-key intent re-derivation (Pitfall 5)',
-    'macOS-emulated ⌥⇧E glyph rendering (D4)',
-    'subjective re-grab UX / indicator legibility (A4 / O5)',
+    'MV3 action popup: two controls only, no Mode row, no Browse',
+    'real-SPA pushState re-key: note reappears on original view, no leak',
+    'subjective seamless-loop feel: draw -> use page -> draw -> re-grab, zero mode management',
   ]) console.log(`| ${k} | human-verify |`);
-  console.log('\n**Note:** idle-passthrough reuses the SAME `pointerEvents:none` that Phase-3 proved PASS for browse wheel/click/text pass-through on Gmail/Notion (Pitfall 6 / A3).');
+  console.log('\n**Note:** idle-passthrough reuses the SAME `pointerEvents:none` that Phase-3 proved PASS for wheel/click/text pass-through on Gmail/Notion; browse is DELETED (D2), so no browse scenario remains.');
 }
 
 // ─── Driver ─────────────────────────────────────────────────────────────────────
@@ -568,14 +811,16 @@ function printMatrix() {
     clearTimeout(watchdog); emit(); printMatrix(); process.exit(0);
   }
   const run = {
+    'fresh-clickthrough': () => freshClickthroughRow(),
     'idle-passthrough': () => idlePassthroughRow(),
     'capture-on-tool': () => captureOnToolRow(),
     'capture-on-selection': () => captureOnSelectionRow(),
     'no-flip-mid-drag': () => noFlipMidDragRow(),
-    'first-frame-grab': () => firstFrameGrabRow(),
     'regrab-from-idle': () => regrabFromIdleRow(),
-    'browse-unchanged': () => browseUnchangedRow(),
     'shortcut-hint': () => shortcutHintRow(),
+    'wheel-forward': () => wheelForwardRow(),
+    'midstroke-freeze': () => midstrokeFreezeRow(),
+    'canvas-lock': () => canvasLockRow(),
   };
   if (SCENARIO === 'all') { for (const fn of Object.values(run)) await fn(); }
   else if (run[SCENARIO]) { await run[SCENARIO](); }
