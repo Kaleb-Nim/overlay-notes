@@ -15,6 +15,7 @@ import {
   isForceIdle,
   isScrollSync,
   isSelectElement,
+  isToolHotkey,
   isUrlPush,
   NOTES_CHANGED,
   OVERLAY_READY,
@@ -33,6 +34,27 @@ type ChangeFiles = Parameters<OnChange>[2];
 type ExcalidrawAPI = Parameters<NonNullable<ExcalidrawProps['excalidrawAPI']>>[0];
 // updateScene's argument (carries the partial appState + captureUpdate option).
 type UpdateSceneData = Parameters<ExcalidrawAPI['updateScene']>[0];
+// setActiveTool's argument (its `type` field is the ToolType union) — derived from the
+// component's own handle so no fragile internal type-path is imported.
+type SetActiveToolArg = Parameters<ExcalidrawAPI['setActiveTool']>[0];
+
+// Phase 6 (fix-cycle 2) — the allowlist of tool types the TOOL_HOTKEY enactor will pass
+// to `setActiveTool`. Mirrors the verified 0.18.1 tool set that the content-script
+// forwarder maps single keys to (image is intentionally excluded there too). A forged
+// TOOL_HOTKEY naming anything outside this set is ignored (V5 posture — the content
+// script only ever sends these). `as const` + `Set<string>` so membership is a cheap
+// string check without importing Excalidraw's internal ToolType union.
+const FORWARDABLE_TOOLS: ReadonlySet<string> = new Set([
+  'selection',
+  'rectangle',
+  'diamond',
+  'ellipse',
+  'arrow',
+  'line',
+  'freedraw',
+  'text',
+  'eraser',
+]);
 
 // Trailing autosave debounce. ADOPTED DEFAULT A3 (range 500-800 ms): 600 ms is
 // long enough to coalesce a burst of strokes into one IndexedDB write yet short
@@ -526,6 +548,19 @@ export function OverlayApp() {
       );
     }
 
+    // Phase 6 (fix-cycle 2) — hand keyboard focus to the Excalidraw canvas from inside the
+    // iframe. Required after an enactor that the user drove from the HOST page (a forwarded
+    // TOOL_HOTKEY, or the dblclick-to-create-text path): focus was on the host, so without
+    // this the NEXT keystroke would still miss the iframe. `window.focus()` makes the iframe
+    // the active document; focusing the `.excalidraw` container (it carries the keydown
+    // handler + a tabIndex when `handleKeyboardGlobally` is false — verified in the 0.18.1
+    // bundle) routes subsequent keys into Excalidraw's own handler natively.
+    function focusCanvas() {
+      window.focus();
+      const container = document.querySelector('.excalidraw');
+      if (container instanceof HTMLElement) container.focus();
+    }
+
     function onMessage(event: MessageEvent) {
       // WR-02: only honor a message from the parent (host) frame that injected
       // this iframe, mirroring the content script's READY `event.source` guard.
@@ -582,6 +617,31 @@ export function OverlayApp() {
         // Anti-flap sync-point: re-assert the derived intent un-gated (the onChange
         // from the selection will also post the flip; this heals any prior loss).
         reassertCaptureIntent();
+        return;
+      }
+
+      // Phase 6 (fix-cycle 2) — TOOL_HOTKEY enactor. The content script forwards a single-
+      // key Excalidraw tool hotkey the user pressed while the overlay was idle/click-through
+      // (focus was on the host, so the key never reached the canvas). Arm the tool via the
+      // supported `setActiveTool` API; the resulting onChange re-derives `wantsCapture`
+      // (true for any drawing tool, false for `selection`) and the content script flips
+      // pointer capture accordingly — no explicit grab needed. Then hand keyboard focus to
+      // the canvas so SUBSEQUENT keys are processed natively by Excalidraw. Validate the
+      // tool against the allowlist first (a forged TOOL_HOTKEY could name an unknown tool;
+      // worst case is view-state only on this page's own overlay — accepted T-06 posture).
+      if (isToolHotkey(event.data)) {
+        if (FORWARDABLE_TOOLS.has(event.data.tool)) {
+          // The allowlist guarantees a standard (non-`custom`) ToolType, so cast the
+          // whole arg to setActiveTool's union at this boundary (the `custom` variant
+          // requires an extra `customType` field we never send).
+          apiRef.current?.setActiveTool({
+            type: event.data.tool,
+          } as SetActiveToolArg);
+          focusCanvas();
+          // Anti-flap sync-point: the tool change will also post the intent flip via
+          // onChange; re-assert un-gated to heal any prior loss.
+          reassertCaptureIntent();
+        }
         return;
       }
 

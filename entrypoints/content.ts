@@ -14,12 +14,14 @@ import {
   REPORT_STATE,
   SCROLL_SYNC,
   SELECT_ELEMENT,
+  TOOL_HOTKEY,
   URL_PUSH,
   type CaptureStateMessage,
   type ForceIdleMessage,
   type ReportStateMessage,
   type ScrollSyncMessage,
   type SelectElementMessage,
+  type ToolHotkeyMessage,
   type UrlPushMessage,
 } from '@/components/messages';
 import { normalizeUrl } from '@/lib/normalizeUrl';
@@ -287,6 +289,73 @@ export default defineContentScript({
       applyCapture();
     }
 
+    // Phase 6 (fix-cycle 2) — the verified @excalidraw/excalidraw 0.18.1 single-key
+    // tool-hotkey map (read from the installed bundle's SHAPES array `Mm` + the KEYS
+    // object). Each entry is a REAL Excalidraw tool hotkey; the resolved value is the
+    // ToolType passed to `setActiveTool`. Letters are case-sensitive lowercase exactly as
+    // Excalidraw matches them (so a Shift-held key produces an uppercase `event.key` that
+    // simply misses this map — no explicit Shift guard needed, and Shift-combos are never
+    // hijacked). Numeric keys 1-8,0 mirror Excalidraw's numericKey bindings. Image (`9`)
+    // is deliberately OMITTED: it has no letter key in Excalidraw either, and arming it
+    // opens a file-picker dialog — undesirable from a stray host keystroke.
+    const TOOL_HOTKEYS: Record<string, string> = {
+      v: 'selection', '1': 'selection',
+      r: 'rectangle', '2': 'rectangle',
+      d: 'diamond', '3': 'diamond',
+      o: 'ellipse', '4': 'ellipse',
+      a: 'arrow', '5': 'arrow',
+      l: 'line', '6': 'line',
+      p: 'freedraw', x: 'freedraw', '7': 'freedraw',
+      t: 'text', '8': 'text',
+      e: 'eraser', '0': 'eraser',
+    };
+
+    // True when the keydown target is a host editable field, so the tool-hotkey forwarder
+    // must NOT hijack the key (the user is typing into the page, not drawing). Covers the
+    // native form fields plus any contenteditable / isContentEditable host element.
+    function isEditableTarget(target: EventTarget | null): boolean {
+      const el = target instanceof Element ? target : null;
+      if (!el) return false;
+      if (
+        el.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+        )
+      ) {
+        return true;
+      }
+      return el instanceof HTMLElement && el.isContentEditable;
+    }
+
+    // Phase 6 (fix-cycle 2) — capture-phase tool-hotkey forwarder (the "idle hotkeys dead"
+    // fix). While the overlay is ON and click-through, keyboard focus is on the HOST page,
+    // so Excalidraw's own tool hotkeys never reach the iframe. Here we intercept a single-
+    // key tool hotkey on the host document and forward it to the overlay iframe as
+    // TOOL_HOTKEY, which arms the tool (capture then engages via the derived signal) and
+    // hands keyboard focus to the canvas so SUBSEQUENT keys are handled natively.
+    //
+    // Gated to fire ONLY when: the overlay is mounted (`ui != null`) AND currently NOT
+    // capturing (`!capturing()` — while capturing the iframe already has pointer/keyboard
+    // focus and Excalidraw handles keys itself); no ctrl/meta/alt modifier is held (those
+    // are host/browser shortcuts, never bare tool hotkeys); and the target is not a host
+    // editable field. On a real tool-hotkey match we preventDefault + stopPropagation so a
+    // host-page single-key shortcut can't ALSO fire (double-fire), then post TOOL_HOTKEY.
+    // We do NOT set grabLatch here: for a drawing tool the iframe's onChange re-derives
+    // `wantsCapture=true` and engages capture; for `selection`/`v` the overlay correctly
+    // stays click-through (arming Selection is idle).
+    function onToolHotkey(e: KeyboardEvent) {
+      if (!ui || capturing()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+      const tool = TOOL_HOTKEYS[e.key];
+      if (!tool) return;
+      e.preventDefault();
+      e.stopPropagation();
+      currentIframe?.contentWindow?.postMessage(
+        { type: TOOL_HOTKEY, tool } satisfies ToolHotkeyMessage,
+        '*',
+      );
+    }
+
     // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
     // page and can stop it from also acting. Chosen combo: Alt+Shift+E (modifier-
     // rich to avoid collisions with host shortcuts on Gmail/Notion etc). We call
@@ -387,6 +456,9 @@ export default defineContentScript({
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onModeKeydown, true);
+        // Phase 6 (fix-cycle 2) — remove the tool-hotkey forwarder so no leaked
+        // capture-phase keydown listener survives an on/off cycle.
+        document.removeEventListener('keydown', onToolHotkey, true);
         // Phase 6 (D3 §3 / D1b) — tear down the dblclick hit-test listener and the
         // wheel-forward accumulator so no listener/rAF leaks across on/off cycles.
         document.removeEventListener('dblclick', onDblClick, true);
@@ -549,6 +621,9 @@ export default defineContentScript({
           window.addEventListener('scroll', onScroll, { passive: true });
           window.addEventListener('resize', onResize, { passive: true });
           document.addEventListener('keydown', onModeKeydown, true);
+          // Phase 6 (fix-cycle 2) — capture-phase tool-hotkey forwarder so idle
+          // click-through tool hotkeys (r/o/a/l/p/t/e/v/digits) reach the canvas.
+          document.addEventListener('keydown', onToolHotkey, true);
           // Phase 6 (D3 §3) — capture-phase dblclick hit-test on the host document,
           // so a double-click on an existing drawing while click-through grabs it.
           document.addEventListener('dblclick', onDblClick, true);
