@@ -263,18 +263,6 @@ export default defineContentScript({
         { type: CAPTURE_STATE, capturing: capturing() } satisfies CaptureStateMessage,
         '*',
       );
-      // Phase 6 quick-fix (QUICK-TOOLBAR-HIDE) — ALSO broadcast the SAME
-      // CAPTURE_STATE to the OVERLAY iframe so it can sync Excalidraw's UI-chrome
-      // visibility to the derived capture state (OverlayApp toggles body.overlay-idle
-      // -> iframe-scoped CSS hides .layer-ui__wrapper when click-through). Optional
-      // chaining makes this a no-op when the overlay iframe is not mounted. '*'
-      // targetOrigin per the WR-01 contract (Chromium drops a pinned extension origin
-      // for this cross-process iframe). The OVERLAY_READY handshake already answers
-      // with applyCapture(), so the overlay iframe is primed on mount — no new handshake.
-      currentIframe?.contentWindow?.postMessage(
-        { type: CAPTURE_STATE, capturing: capturing() } satisfies CaptureStateMessage,
-        '*',
-      );
     }
 
     // Phase 6 (D3 §5) — the 2-way grab/release handler. The toolbar pill and the

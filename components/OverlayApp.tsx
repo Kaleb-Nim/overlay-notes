@@ -11,7 +11,6 @@ import {
   CAPTURE_INTENT,
   ELEMENT_BOUNDS,
   GRAB_TOGGLE,
-  isCaptureState,
   isClearPage,
   isForceIdle,
   isScrollSync,
@@ -538,21 +537,6 @@ export function OverlayApp() {
       // origin, never the extension's. The trust controls are `event.source ===
       // window.parent` (here) AND the per-message shape/payload guard (below).
       if (event.source !== window.parent) return;
-
-      // Phase 6 quick-fix (QUICK-TOOLBAR-HIDE) — sync Excalidraw's UI-chrome
-      // visibility to the derived capture state broadcast by the content script.
-      // When NOT capturing (click-through), add body.overlay-idle so the
-      // iframe-scoped CSS in overlay/index.html hides .layer-ui__wrapper (toolbars,
-      // menus, footers) — the host page's nav is then visible and clickable and no
-      // inert chrome can catch a mis-click; when capturing, remove the class so the
-      // chrome reappears and is genuinely clickable. DIRECT classList mutation (not
-      // React state): presentation-only, low-frequency (only on capture flips), and
-      // the listener already closes over stable refs. Drawings live under
-      // .excalidraw__canvas (outside .layer-ui__wrapper) and are never hidden.
-      if (isCaptureState(event.data)) {
-        document.body.classList.toggle('overlay-idle', !event.data.capturing);
-        return;
-      }
 
       // Phase-3 SCROLL_SYNC (ANCH-01/02): translate the live Excalidraw scene so
       // element document coordinates stay glued to the page. When the host scrolls

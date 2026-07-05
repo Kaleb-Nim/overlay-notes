@@ -33,37 +33,9 @@
       .scroll-back-to-content {
         display: none !important;
       }
-      /* Phase 6 quick-fix (QUICK-TOOLBAR-HIDE) — sync Excalidraw's UI-chrome
-         VISIBILITY to the derived capture state. `.layer-ui__wrapper` wraps ALL of
-         Excalidraw's chrome (top toolbar island, menus, footers, popovers — verified
-         in the installed 0.18.1 bundle); the canvas renders OUTSIDE it under
-         `.excalidraw__canvas` / `.excalidraw__canvas-wrapper`, so hiding the wrapper
-         never hides drawings. OverlayApp adds `body.overlay-idle` whenever the overlay
-         is click-through (capturing === false) and removes it when capturing.
-         Iframe-scoped -> zero host-page CSS risk.
-
-         Base transition on the chrome wrapper: chrome fades in immediately when
-         capturing resumes (visibility flips at 0s so it is clickable right away). */
-      .layer-ui__wrapper {
-        transition: opacity 0.15s ease, visibility 0s;
-      }
-      /* Idle-hide: fade the chrome out, then flip visibility:hidden at the END of the
-         fade (the delayed `visibility 0s 0.15s`) so it is removed from the
-         accessibility/tab order + pointer routing once invisible. Never hide the
-         canvas — drawings stay visible in both states. */
-      body.overlay-idle .layer-ui__wrapper {
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-        transition: opacity 0.15s ease, visibility 0s 0.15s;
-      }
     </style>
   </head>
-  <!-- Hide-from-first-paint (QUICK-TOOLBAR-HIDE): a fresh overlay mounts CLICK-THROUGH
-       (D2), so default to `overlay-idle` to hide Excalidraw's chrome before the primed
-       CAPTURE_STATE arrives — no toolbar flash. Task-1's primed CAPTURE_STATE then
-       confirms or flips this class via OverlayApp (Task 2). -->
-  <body class="overlay-idle">
+  <body>
     <!-- The Excalidraw React app mounts into #root via main.tsx (createRoot). -->
     <div id="root"></div>
     <script type="module" src="./main.tsx"></script>
