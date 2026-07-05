@@ -1,18 +1,21 @@
 import {
+  CAPTURE_STATE,
   CLEAR_PAGE,
+  FORCE_IDLE,
   isCaptureIntent,
   isClearPage,
+  isGrabToggle,
   isNotesChanged,
   isOverlayReady,
-  isRequestModeToggle,
+  isReleaseGrab,
   isToggleOverlay,
   REPORT_STATE,
   SCROLL_SYNC,
-  SET_MODE,
   URL_PUSH,
+  type CaptureStateMessage,
+  type ForceIdleMessage,
   type ReportStateMessage,
   type ScrollSyncMessage,
-  type SetModeMessage,
   type UrlPushMessage,
 } from '@/components/messages';
 import { normalizeUrl } from '@/lib/normalizeUrl';
@@ -52,27 +55,37 @@ import { normalizeUrl } from '@/lib/normalizeUrl';
  * first TOGGLE_OVERLAY message (sent by the background on icon click or the
  * keyboard command), and the next TOGGLE_OVERLAY removes it.
  *
- * Phase 3 — scroll anchoring + mode ownership (ANCH-01/02, MODE-01/03): while the
- * overlay is on, the content script ALSO (a) streams the host scroll offset to the
- * iframe as a rAF-coalesced SCROLL_SYNC (passive scroll/resize listeners, one tiny
- * post per frame — this is what keeps host scroll smooth per CLAUDE.md / ANCH-02),
- * and (b) owns the annotate/browse mode: it flips the iframe element's
- * `pointerEvents` ('auto' = annotate captures input / 'none' = browse clicks pass
- * through to the page), posts SET_MODE so the iframe repaints its indicator, and
- * binds a capture-phase Alt+Shift+E hotkey to toggle the mode. Listeners belong
- * here (not the heavy iframe) because only the content script can read host scroll
- * and style the iframe element. All Phase-3 listeners + the pending rAF are torn
- * down in the overlay-off branch so on/off cycles never accumulate them.
+ * Phase 6 — single always-on click-through machine (MODE-06 / D2 / D3). The
+ * annotate/browse mode matrix is gone. The content script owns the overlay iframe
+ * element's `pointerEvents` and DERIVES whether it should capture pointer input
+ * from two boolean inputs (RESEARCH Pattern 2, "change the INPUTS not the output"):
+ *   - `wantsCapture` — the last CAPTURE_INTENT the overlay iframe derived from
+ *     Excalidraw's live appState (a drawing tool armed / a selection / a
+ *     mid-interaction => true).
+ *   - `grabLatch` — a one-shot latch set by the pill/hotkey GRAB_TOGGLE or by a
+ *     double-click landing on an existing drawing, and cleared on the first real
+ *     engagement (CAPTURE_INTENT{true}), on RELEASE_GRAB, or on a pill/hotkey
+ *     release.
+ * The overlay iframe captures (`pointerEvents:'auto'`) iff `capturing()` =
+ * `wantsCapture || grabLatch`; otherwise it is click-through (`'none'`). A fresh
+ * overlay mounts click-through immediately (D2). The content script never OVERRIDES
+ * the derived signal — to release a grab while a tool is armed it posts FORCE_IDLE
+ * so the iframe resets the tool to Selection and clears the selection, dropping
+ * `wantsCapture` at its source (Pitfall 5).
  *
- * Phase 3 gap-closure (CR-01 / MODE-01 / MODE-02): the content script ALSO mounts a
- * SECOND always-interactive toolbar iframe (`/toolbar.html`, compact top-right,
- * `pointerEvents:'auto'` at all times so it is clickable in BOTH modes), forwards an
- * inbound source-validated REQUEST_MODE_TOGGLE from EITHER iframe to `setMode`
- * (closing CR-01 — a keydown inside a focused canvas never reaches the host listener,
- * so the overlay iframe forwards the combo, and the toolbar button posts the same
- * request on click), and fans SET_MODE out to BOTH iframes so the toolbar indicator
- * always reflects the live mode. Both iframes + the unified message listener are torn
- * down together in the overlay-off branch.
+ * Two iframes: the overlay (Excalidraw) and a small always-interactive toolbar pill
+ * (`/toolbar.html`, `pointerEvents:'auto'` at all times so it is clickable whether
+ * the overlay is capturing or click-through). The content script posts CAPTURE_STATE
+ * to the toolbar so its pill repaints, forwards inbound GRAB_TOGGLE from EITHER iframe
+ * to `handleGrabToggle`, and binds a capture-phase Alt+Shift+E hotkey. All listeners +
+ * the pending rAF are torn down in the overlay-off branch so on/off cycles never
+ * accumulate them.
+ *
+ * Phase 3 scroll bridge (ANCH-01/02) is unchanged: the content script streams the
+ * host scroll offset to the overlay iframe as a rAF-coalesced SCROLL_SYNC (passive
+ * scroll/resize listeners, one tiny post per frame) so sketches stay glued to the
+ * page. Listeners belong here (not the heavy iframe) because only the content script
+ * can read host scroll and style the iframe element.
  */
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -82,37 +95,38 @@ export default defineContentScript({
     // The live overlay iframe element, captured in onMount so the URL_PUSH
     // sender can reach its contentWindow after mount. Cleared on removal.
     let currentIframe: HTMLIFrameElement | null = null;
-    // Phase 3 gap-closure — the SECOND, always-interactive toolbar iframe (the
-    // mode toggle). Parallel to `ui` / `currentIframe`: `toolbarUi` is the WXT
-    // handle (mount/remove), `toolbarIframe` its live element (for its
-    // contentWindow). Both null when the overlay is off.
+    // The SECOND, always-interactive toolbar iframe (the grab/release pill).
+    // Parallel to `ui` / `currentIframe`: `toolbarUi` is the WXT handle
+    // (mount/remove), `toolbarIframe` its live element (for its contentWindow).
+    // Both null when the overlay is off.
     let toolbarUi: ReturnType<typeof createIframeUi> | null = null;
     let toolbarIframe: HTMLIFrameElement | null = null;
     // Tears down the SPA-navigation watcher; installed while the overlay is
     // active, called on removal. Null when no overlay / watcher is installed.
     let stopRouteWatch: (() => void) | null = null;
     // Tears down the unified iframe `message` listener (OVERLAY_READY from either
-    // iframe + inbound REQUEST_MODE_TOGGLE); installed while the overlay is active,
-    // removed on toggle-off. Null when no overlay is mounted.
+    // iframe + inbound GRAB_TOGGLE / RELEASE_GRAB / CAPTURE_INTENT / NOTES_CHANGED);
+    // installed while the overlay is active, removed on toggle-off. Null when no
+    // overlay is mounted.
     let stopIframeMessages: (() => void) | null = null;
 
     // Phase 3 — scroll bridge coalescer handle. Holds the pending
     // requestAnimationFrame id (0 = none scheduled). Cancelled on overlay-off.
     let rafId = 0;
-    // Phase 3 — the active annotate/browse mode the content script OWNS.
-    // Re-initialized to 'annotate' on every overlay-on (MODE-03).
-    let mode: 'annotate' | 'browse' = 'annotate';
-    // Phase 5 — smart-passthrough state (MODE-04). `wantsCapture` is the last
-    // CAPTURE_INTENT reported by the overlay iframe (derived from Excalidraw's live
-    // appState: a drawing tool / a selection / a mid-interaction => true). It
-    // defaults false. `forceCapture` is the latch that kills the two dead-end
-    // landmines: it starts true on EVERY annotate-enable (so a fresh overlay is
-    // 'auto' and the Excalidraw palette is reachable despite the default
-    // Selection+nothing being idle — Pitfall 2), and is released on the first
-    // demonstrated engagement (first CAPTURE_INTENT{true}); the toolbar button /
-    // Alt+Shift+E re-arm it to re-grab the canvas from idle-passthrough (Pitfall 3).
+
+    // Phase 6 — the two derived-capture inputs (RESEARCH Pattern 2).
+    // `wantsCapture` is the last CAPTURE_INTENT the overlay iframe reported
+    // (derived from Excalidraw's appState). `grabLatch` is the one-shot grab
+    // latch (pill/hotkey/dblclick sets it; first real engagement / RELEASE_GRAB /
+    // release clears it). The overlay iframe captures iff either is true.
     let wantsCapture = false;
-    let forceCapture = true;
+    let grabLatch = false;
+
+    // Derived capture signal — the SINGLE source of truth for the overlay
+    // iframe's pointerEvents. Never overridden by a content-side flag; to release
+    // we change the INPUTS (clear grabLatch, and FORCE_IDLE the tool so the iframe
+    // re-derives wantsCapture=false).
+    const capturing = () => wantsCapture || grabLatch;
 
     // Compute the normalized HOST-page key and post it to the overlay iframe.
     //
@@ -147,17 +161,17 @@ export default defineContentScript({
     // badge data path, PERSIST-03). Sent over `browser.runtime` (NOT a postMessage
     // to the iframe): the SW folds it into its per-tab Map and sets/clears the
     // badge for THIS tab. `ui != null` is the live overlayOn source (the WXT handle
-    // is non-null only while the overlay is mounted); `mode` is the Phase-3
-    // content-owned mode. Called on inject (overlay OFF too), on every route change
-    // (always-on watcher in main), on every mode change (setMode), and in both
-    // toggle branches — the full badge-trigger set. The SW gates on `sender.tab?.id`
-    // so a forged REPORT_STATE can only mis-badge the forging tab itself (T-04-01).
+    // is non-null only while the overlay is mounted). Called on inject (overlay OFF
+    // too), on every route change (always-on watcher in main), and in both toggle
+    // branches — the full badge-trigger set. The SW gates on `sender.tab?.id` so a
+    // forged REPORT_STATE can only mis-badge the forging tab itself (T-04-01).
+    //
+    // Phase 6 (D2) — the `mode` field is gone from the payload (single-mode model).
     function reportState() {
       void browser.runtime.sendMessage({
         type: REPORT_STATE,
         normalizedUrl: normalizeUrl(location.href),
         overlayOn: ui != null,
-        mode,
       } satisfies ReportStateMessage);
     }
 
@@ -204,111 +218,58 @@ export default defineContentScript({
       sendScroll();
     }
 
-    // SET_MODE FAN-OUT (D-3, MODE-02): broadcast the active mode to BOTH iframes so
-    // the overlay indicator AND the always-interactive toolbar button stay in sync.
-    // Same '*' targetOrigin / WR-01 contract as sendScroll (Chromium drops a pinned
-    // extension origin for these cross-process iframes). Each contentWindow is
-    // null-guarded — a not-yet-mounted iframe simply misses this post and is primed
-    // by its OVERLAY_READY handshake instead.
-    function postModeToIframes(m: 'annotate' | 'browse', passthrough = false) {
-      const msg = { type: SET_MODE, mode: m, passthrough } satisfies SetModeMessage;
-      currentIframe?.contentWindow?.postMessage(msg, '*');
-      toolbarIframe?.contentWindow?.postMessage(msg, '*');
-    }
-
-    // Phase 5 (MODE-04) — compute the EFFECTIVE overlay-iframe pointerEvents from the
-    // mode + the smart-passthrough state. Browse ALWAYS wins as 'none' (D2 — browse
-    // is unchanged, fully click-through). In annotate, the iframe captures ('auto')
-    // iff the latch is armed (forceCapture, covers t=0 + re-grab) OR the overlay has
-    // demonstrated engagement (wantsCapture); otherwise it is idle-passthrough ('none').
-    function effectivePointerEvents(): 'auto' | 'none' {
-      if (mode === 'browse') return 'none';
-      return forceCapture || wantsCapture ? 'auto' : 'none';
-    }
-
-    // Phase 5 — broadcast the active mode + the annotate sub-state to BOTH iframes so
-    // the toolbar's third indicator ("annotate · click-through") is accurate. The
-    // passthrough flag is true only when annotate is currently idle-passthrough
-    // (effective 'none'); it is meaningless in browse (always false there).
-    function broadcastSubState() {
-      postModeToIframes(
-        mode,
-        effectivePointerEvents() === 'none' && mode === 'annotate',
+    // Phase 6 (D2/D3) — apply the DERIVED capture signal to the overlay iframe and
+    // broadcast it to the toolbar. Sets the overlay iframe's `pointerEvents` to
+    // 'auto' iff `capturing()`, else 'none', and posts CAPTURE_STATE{capturing} so
+    // the toolbar repaints its 2-state pill. Idempotent (setting the same
+    // pointerEvents is a no-op), so the change-gated CAPTURE_INTENT + this need no
+    // debounce. The toolbar iframe's own `pointerEvents` is NEVER touched here — it
+    // stays 'auto' so the pill is reachable whether the overlay captures or not.
+    function applyCapture() {
+      if (currentIframe) {
+        currentIframe.style.pointerEvents = capturing() ? 'auto' : 'none';
+      }
+      toolbarIframe?.contentWindow?.postMessage(
+        { type: CAPTURE_STATE, capturing: capturing() } satisfies CaptureStateMessage,
+        '*',
       );
     }
 
-    // Phase 5 — apply the computed effective pointerEvents to the overlay iframe and
-    // fan the resulting sub-state out to the toolbar. Idempotent: setting the same
-    // pointerEvents is a no-op, so the change-gated CAPTURE_INTENT + this together
-    // need no debounce (Pitfall 4). The toolbar iframe's pointerEvents is NEVER
-    // touched (it stays 'auto' so the toggle is reachable in every sub-state).
-    function applyEffective() {
-      if (currentIframe) {
-        currentIframe.style.pointerEvents = effectivePointerEvents();
+    // Phase 6 (D3 §5) — the 2-way grab/release handler. The toolbar pill and the
+    // host Alt+Shift+E hotkey both route here. If the overlay is currently
+    // capturing, RELEASE: clear the grab latch, and if a tool is still armed
+    // (wantsCapture true) also post FORCE_IDLE so the iframe resets to Selection +
+    // clears the selection, dropping the derived signal AT ITS SOURCE (never a
+    // content-side override flag — Pitfall 5). Otherwise GRAB: set the one-shot
+    // latch. Then re-apply the derived capture.
+    function handleGrabToggle() {
+      if (capturing()) {
+        grabLatch = false;
+        if (wantsCapture) {
+          currentIframe?.contentWindow?.postMessage(
+            { type: FORCE_IDLE } satisfies ForceIdleMessage,
+            '*',
+          );
+        }
+      } else {
+        grabLatch = true;
       }
-      broadcastSubState();
-    }
-
-    // MODE OWNERSHIP (MODE-01/03 + Phase 5 MODE-04): assign the new mode and route
-    // the pointerEvents flip + the SET_MODE fan-out through applyEffective(). On
-    // entering annotate, RE-ARM the forceCapture latch (and clear the stale reported
-    // intent) so a fresh annotate is 'auto' and the Excalidraw palette is reachable
-    // even though the default tool is Selection+nothing (Pitfall 2). The toolbar
-    // iframe's pointerEvents is NEVER touched here — it stays 'auto' at all times so
-    // the toggle is reachable in browse mode and in idle-passthrough too.
-    function setMode(next: 'annotate' | 'browse') {
-      mode = next;
-      if (next === 'annotate') {
-        forceCapture = true;
-        wantsCapture = false;
-      }
-      applyEffective();
-      // Phase 4 — setMode is the SINGLE choke point for every mode change (inbound
-      // REQUEST_MODE_TOGGLE from the toolbar click / the overlay's forwarded
-      // Alt+Shift+E, AND the host-capture hotkey), so reporting here updates the
-      // popup's read-only mode indicator on EVERY path with one call. `mode` stays
-      // 'annotate'/'browse' only — the popup does not model the passthrough sub-state.
-      reportState();
-    }
-
-    // Phase 5 (MODE-04 / D3 §5) — the OVERLOADED re-grab control. The toolbar button
-    // and the host Alt+Shift+E hotkey both route here so a single control always moves
-    // the user toward MORE canvas control until grabbed, then releases to browse — with
-    // NO dead-end (Pitfall 3, the re-grab landmine). From browse -> annotate (latch
-    // re-armed inside setMode). From annotate + idle-passthrough -> force-capture (grab
-    // the canvas so the user can click an existing drawing to edit it). From annotate +
-    // capturing -> browse (today's behavior).
-    function handleToggleRequest() {
-      if (mode === 'browse') {
-        setMode('annotate');
-        return;
-      }
-      if (effectivePointerEvents() === 'none') {
-        // annotate + idle-passthrough -> RE-GRAB the canvas (no dead-end).
-        forceCapture = true;
-        applyEffective();
-        return;
-      }
-      // annotate + capturing -> switch to browse.
-      setMode('browse');
+      applyCapture();
     }
 
     // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
     // page and can stop it from also acting. Chosen combo: Alt+Shift+E (modifier-
     // rich to avoid collisions with host shortcuts on Gmail/Notion etc). We call
     // preventDefault + stopPropagation ONLY on that exact combo; every other key
-    // passes through untouched (RESEARCH Pitfall 4). This is the reliable
-    // browse->annotate path: when the iframe is pointerEvents:none (browse), keys
-    // land on the host document where this capture listener still fires.
+    // passes through untouched (RESEARCH Pitfall 4). When the overlay iframe is
+    // pointerEvents:none (click-through), keys land on the host document where this
+    // capture listener still fires — so this is the always-available grab/release
+    // affordance.
     function onModeKeydown(e: KeyboardEvent) {
       if (e.altKey && e.shiftKey && e.code === 'KeyE') {
         e.preventDefault();
         e.stopPropagation();
-        // Phase 5 — route through the overloaded re-grab handler (D3 §5): from
-        // idle-passthrough this grabs the canvas instead of switching to browse, so
-        // the hotkey is the always-available re-grab affordance even when the overlay
-        // iframe is pointerEvents:none (this host-capture listener still fires).
-        handleToggleRequest();
+        handleGrabToggle();
       }
     }
 
@@ -347,15 +308,16 @@ export default defineContentScript({
         ui.remove();
         ui = null;
         currentIframe = null;
-        // Phase 3 gap-closure: tear the toolbar iframe down IN PARALLEL with the
-        // main overlay iframe so on/off cycles leave zero iframes behind.
+        // Tear the toolbar iframe down IN PARALLEL with the main overlay iframe so
+        // on/off cycles leave zero iframes behind.
         toolbarUi?.remove();
         toolbarUi = null;
         toolbarIframe = null;
         stopRouteWatch?.();
         stopRouteWatch = null;
         // Remove the unified iframe message listener (OVERLAY_READY + inbound
-        // REQUEST_MODE_TOGGLE) so no leaked listener survives the off cycle.
+        // GRAB_TOGGLE / RELEASE_GRAB / CAPTURE_INTENT) so no leaked listener
+        // survives the off cycle.
         stopIframeMessages?.();
         stopIframeMessages = null;
         // Phase 3 teardown: remove the scroll/resize/keydown listeners by their
@@ -366,12 +328,10 @@ export default defineContentScript({
         document.removeEventListener('keydown', onModeKeydown, true);
         cancelAnimationFrame(rafId);
         rafId = 0;
-        // Phase 5 — reset smart-passthrough state so the next overlay-on starts
-        // clean. The on-branch re-arm is covered by onMount's setMode('annotate')
-        // (which sets forceCapture=true / wantsCapture=false), but resetting here
-        // too keeps the module state consistent while the overlay is off.
+        // Phase 6 — reset the derived-capture inputs so the next overlay-on starts
+        // clean (a fresh overlay is click-through: both false => capturing() false).
         wantsCapture = false;
-        forceCapture = true;
+        grabLatch = false;
         // Phase 4 — overlayOn just became false; report so the SW updates the
         // tab's overlayOn (Trigger 7). Toggling OFF does NOT clear the badge — the
         // badge reflects the DB (saved notes), not the overlay's on/off state.
@@ -385,12 +345,15 @@ export default defineContentScript({
       // against BOTH the overlay AND the toolbar iframe's contentWindow (the WR-02
       // posture extended to two iframes), then dispatches:
       //   - OVERLAY_READY (from either iframe): answer with sendUrlPush() (re-key the
-      //     overlay; the toolbar ignores URL_PUSH) AND postModeToIframes(mode) to
-      //     prime the requesting iframe's indicator with the current mode — race-safe
-      //     for a late-mounting toolbar or overlay.
-      //   - REQUEST_MODE_TOGGLE (from either iframe): toggle the mode (THE CR-01
-      //     receiving end for the overlay's forwarded hotkey AND the toolbar-click
-      //     receiving end). The content script owns the mode, so it enacts the flip.
+      //     overlay; the toolbar ignores URL_PUSH) AND applyCapture() so a late-
+      //     mounting toolbar/overlay gets the current derived capture state.
+      //   - GRAB_TOGGLE (from either iframe): route to handleGrabToggle (THE
+      //     receiving end for the overlay's forwarded hotkey AND the toolbar-pill
+      //     click). The content script owns capture, so it enacts the grab/release.
+      //   - RELEASE_GRAB (overlay iframe only): clear the grab latch + re-derive.
+      //   - CAPTURE_INTENT (overlay iframe only): record wantsCapture + spend the
+      //     one-shot latch on first real engagement.
+      //   - NOTES_CHANGED (overlay iframe only): relay to the SW for the badge.
       const onIframeMessage = (event: MessageEvent) => {
         if (
           event.source !== currentIframe?.contentWindow &&
@@ -399,31 +362,35 @@ export default defineContentScript({
           return;
         if (isOverlayReady(event.data)) {
           sendUrlPush();
-          // Phase 5 — prime the requesting iframe with the correct mode AND the
-          // current annotate sub-state (broadcastSubState, not the bare
-          // postModeToIframes(mode)) so a late-mounting toolbar/overlay shows the
-          // right "annotate · click-through" indicator from first paint.
-          broadcastSubState();
-        } else if (isRequestModeToggle(event.data)) {
-          // Phase 5 — the toolbar-click / forwarded-hotkey receiving end routes
-          // through the overloaded re-grab handler (D3 §5), same as onModeKeydown.
-          handleToggleRequest();
+          // Prime the requesting iframe with the current derived capture state so a
+          // late-mounting toolbar/overlay shows the right pill from first paint.
+          applyCapture();
+        } else if (isGrabToggle(event.data)) {
+          // The toolbar-pill click / forwarded-hotkey receiving end (from EITHER
+          // iframe) routes through the 2-way grab/release handler.
+          handleGrabToggle();
+        } else if (
+          isReleaseGrab(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Escape-when-idle in the overlay: an idempotent "ensure released" — clear
+          // the latch and re-derive (only the overlay iframe emits it).
+          grabLatch = false;
+          applyCapture();
         } else if (
           isCaptureIntent(event.data) &&
           event.source === currentIframe?.contentWindow
         ) {
-          // Phase 5 (MODE-04) — the smart-passthrough consumer. ONLY the OVERLAY
-          // iframe (which owns Excalidraw's appState) emits CAPTURE_INTENT; gate on
-          // its contentWindow (mirrors the isNotesChanged overlay-source gate) +
-          // isCaptureIntent BEFORE mutating state (T-05-01). Record the reported
-          // intent; release the forceCapture latch on the FIRST demonstrated
-          // engagement (wantsCapture=true), after which the natural rule governs
-          // (idle => passthrough, engaged => capture); then re-apply the effective
-          // pointerEvents. No new listener, no new teardown — this rides
-          // onIframeMessage.
+          // The derived-capture consumer. ONLY the OVERLAY iframe (which owns
+          // Excalidraw's appState) emits CAPTURE_INTENT; gate on its contentWindow
+          // (mirrors the isNotesChanged overlay-source gate) + isCaptureIntent
+          // BEFORE mutating state (T-05-01). Record the reported intent; spend the
+          // one-shot grab latch on the FIRST real engagement (wantsCapture===true
+          // while grabLatch is set — this is D3's "cleared by the first empty-canvas
+          // click", since an empty click pulses true-then-false); then re-derive.
           wantsCapture = event.data.wantsCapture;
-          if (wantsCapture && forceCapture) forceCapture = false;
-          applyEffective();
+          if (wantsCapture && grabLatch) grabLatch = false;
+          applyCapture();
         } else if (
           isNotesChanged(event.data) &&
           event.source === currentIframe?.contentWindow
@@ -460,20 +427,20 @@ export default defineContentScript({
             zIndex: '2147483647',
             colorScheme: 'normal',
           });
-          // Overlay-on starts in annotate mode: the iframe captures input.
-          // Phase 3 owns transitions from here via setMode (pointerEvents flip).
-          iframe.style.pointerEvents = 'auto';
+          // Phase 6 (D2) — a fresh overlay is CLICK-THROUGH immediately: mount
+          // pointerEvents 'none'. Capture is derived from here on via applyCapture
+          // (both inputs start false => 'none'); the first grab/tool-arm flips it.
+          iframe.style.pointerEvents = 'none';
 
-          // Phase 3 — scroll bridge + mode setup. Register passive scroll/resize
+          // Phase 3 — scroll bridge + hotkey setup. Register passive scroll/resize
           // listeners so the host scroll is never blocked (ANCH-02), bind the
-          // capture-phase mode hotkey, then prime the initial scroll offset and
-          // the initial mode indicator so the iframe paints correctly from mount.
-          mode = 'annotate';
+          // capture-phase grab/release hotkey, then prime the initial scroll offset
+          // and the initial capture state so the iframe/toolbar paint correctly.
           window.addEventListener('scroll', onScroll, { passive: true });
           window.addEventListener('resize', onResize, { passive: true });
           document.addEventListener('keydown', onModeKeydown, true);
           sendScroll();
-          setMode('annotate');
+          applyCapture();
 
           // Best-effort initial push (covers the case where the iframe was
           // already listening before this handler ran). The unified OVERLAY_READY
@@ -493,9 +460,9 @@ export default defineContentScript({
       // overlay iframe so it stacks ABOVE it at the shared max z-index (DOM order
       // breaks z-index ties — ORDERING REQUIREMENT: keep this mount after ui.mount).
       // It is a small fixed box in the top-right whose `pointerEvents` is set to
-      // 'auto' ONCE here and NEVER toggled by setMode — that is what makes the mode
-      // toggle clickable in BOTH annotate and browse modes (the overlay iframe goes
-      // pointerEvents:'none' in browse, but this one never does).
+      // 'auto' ONCE here and NEVER toggled — that is what makes the grab/release pill
+      // clickable whether the overlay is capturing or click-through (the overlay
+      // iframe goes pointerEvents:'none' when click-through, but this one never does).
       toolbarUi = createIframeUi(ctx, {
         page: '/toolbar.html',
         position: 'overlay',
@@ -506,8 +473,7 @@ export default defineContentScript({
             position: 'fixed',
             top: '12px',
             right: '12px',
-            // Phase 5 (O6) — widened from 190px to fit the ⌥⇧E hint + the
-            // "click-through" sub-state label rendered by the toolbar in Plan 05-02.
+            // Widened to fit the ⌥⇧E hint + the pill's 2-state label.
             width: '250px',
             height: '46px',
             border: '0',
@@ -515,7 +481,7 @@ export default defineContentScript({
             background: 'transparent',
             zIndex: '2147483647',
             colorScheme: 'normal',
-            // Set ONCE — never toggled by setMode (reachable in both modes).
+            // Set ONCE — never toggled (reachable in every capture state).
             pointerEvents: 'auto',
           });
         },
@@ -533,7 +499,7 @@ export default defineContentScript({
     // forwarded to the OVERLAY iframe when the overlay is live so the iframe does
     // the race-safe scene-clear + record delete (it owns the Dexie scene/DB). The
     // CLEAR_PAGE post targets ONLY `currentIframe` — NEVER `toolbarIframe`, which
-    // is mode-only with no scene/DB (a CLEAR_PAGE there would silently no-op and
+    // is control-only with no scene/DB (a CLEAR_PAGE there would silently no-op and
     // leave the record undeleted). Same '*' targetOrigin / WR-01 contract as
     // sendUrlPush. When the overlay is OFF the SW deletes the record directly, so
     // this leg only ever fires with a live overlay iframe.
