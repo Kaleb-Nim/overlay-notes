@@ -26,11 +26,40 @@ Headed Playwright run against the freshly-built `.output/chrome-mv3` (Plans 02/0
 | wheel-forward | ANCH-03/D1b — wheel over overlay scrolls the host; ink tracks scroll 1:1 (pin error 0px); canvas does not pan independently | PASS |
 | midstroke-freeze | D1b — mid-stroke wheel is frozen; scrolls again after pointer up | PASS |
 | canvas-lock | ANCH-03 — Ctrl+wheel and keyboard zoom keep canvas zoom locked at 1 (ink bbox size unchanged) | PASS |
+| scroll-fidelity | 06-UAT gap — on a `scroll-behavior:smooth` page, forwarded wheel of total D moves the host `>=90%` of D (no attenuation) | PASS |
 
 Run: `bunx wxt prepare && bun run compile && bun run build` then
 `PLAYWRIGHT_PATH=$HOME/.claude/node_modules/playwright node .claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs "$(pwd)/.output/chrome-mv3" all`
 
 `bun run compile` exits 0 (whole-project typecheck green — the Plans 01–04 integration gate).
+
+---
+
+## Gaps found during human-verify
+
+### Gap 1 (step 3, seamless-loop) — forwarded scroll crawled on smooth-scroll pages — **RESOLVED**
+
+- **Reported:** During step-3 human-verify (drawing tool armed, wheel-scroll a long article),
+  the page scrolled **far slower than the physical input** — "the scroll becomes a lot slower
+  than it actually is." Drawings stayed pinned correctly; only the scroll *speed* was wrong.
+- **Root cause:** The wheel-forward consumer in `entrypoints/content.ts` enacted the host scroll
+  with the two-arg `window.scrollBy(x, y)`, which inherits the host page's CSS `scroll-behavior`.
+  Article sites (MDN, arXiv, etc.) set `html { scroll-behavior: smooth }`, so each per-frame
+  `scrollBy` started a fresh **smooth animation** that the next rAF interrupted before it finished —
+  only a fraction of each frame's delta ever landed, so the page crawled. The `wheel-forward`
+  automated row missed it because it ran on plain `example.com` (no smooth-scroll CSS).
+- **Fix:** Use the options form `window.scrollBy({ left, top, behavior: 'instant' })`, which
+  bypasses the CSS `scroll-behavior` and applies the full accumulated delta each frame. The rAF
+  accumulator + DoS bound are unchanged.
+- **Regression guard:** New permanent `scroll-fidelity` scenario in
+  `smart-passthrough-validate.cjs` — on a `html{scroll-behavior:smooth}` page, forwarded wheel of
+  a known total D must move the host `>=90%` of D. Reproduced headed: **1440px dispatched →
+  400.5px landed (fidelity 0.278) before the fix; 1440px (fidelity 1.0) after.** Full matrix
+  now **11/11 PASS** headed.
+- **Fix commit:** `7027379` (production fix) · `2cef494` (regression scenario).
+
+> The three human-verify rows below remain **PENDING** — the human will re-verify the
+> seamless-loop step (and the other two rows) on the rebuilt extension.
 
 ---
 
