@@ -55,6 +55,10 @@
  *                                     scrollY UNCHANGED; pointer up -> wheel -> assert it scrolls.
  *   canvas-lock         (ANCH-03)   — while capturing: Ctrl+wheel -> assert zoom stays 1 (ink bbox
  *                                     size unchanged); keyboard zoom shortcut -> assert reverted.
+ *   scroll-fidelity     (06-UAT gap)— on a `html{scroll-behavior:smooth}` page, wheel a KNOWN total
+ *                                     D over a capturing overlay -> assert host scrollY moved >=90% of
+ *                                     D (the two-arg scrollBy honored CSS smooth-scroll and crawled;
+ *                                     the fix is the {behavior:'instant'} options form).
  *
  * NOT Playwright-addressable -> human-verify (printed in the matrix as 'human-verify',
  * NOT FAIL; see 06-UAT.md): the MV3 action popup contents (Mode-row removal), the
@@ -65,7 +69,7 @@
  *   node smart-passthrough-validate.cjs /abs/path/to/.output/chrome-mv3 [scenario]
  *   scenarios: fresh-clickthrough | idle-passthrough | capture-on-tool | capture-on-selection |
  *              no-flip-mid-drag | regrab-from-idle | shortcut-hint | wheel-forward |
- *              midstroke-freeze | canvas-lock | all
+ *              midstroke-freeze | canvas-lock | scroll-fidelity | all
  *   (default: all)
  * Output: <RESULT_JSON>…</RESULT_JSON> then a markdown PASS/FAIL matrix on stdout.
  *
@@ -762,6 +766,73 @@ async function canvasLockRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
+// scroll-fidelity (06-UAT gap — forwarded scroll must NOT attenuate on scroll-behavior:smooth
+// pages): on a host page whose CSS sets `html { scroll-behavior: smooth; }` (MDN, arXiv, and many
+// article sites do), a burst of forwarded wheel deltas with a KNOWN total D must move the host
+// window by ~D. The two-arg `window.scrollBy(x, y)` RESPECTS the host's CSS scroll-behavior:smooth,
+// so each rAF's scrollBy starts a fresh smooth ANIMATION that the very next rAF interrupts before it
+// finishes — only a fraction of each frame's delta ever lands, so the page crawls at a fraction of
+// the physical input speed (the UAT-reported "scroll becomes a lot slower than it actually is"). The
+// options form `window.scrollBy({ left, top, behavior: 'instant' })` bypasses the CSS and applies the
+// full delta every frame. This scenario is the permanent regression guard: measured host scroll must
+// be >= 90% of the dispatched total D. (The existing wheel-forward row runs on plain example.com with
+// no smooth-scroll CSS, so it could not catch this — hence a dedicated smooth-scroll row.)
+async function scrollFidelityRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      // Force the host into smooth-scroll mode + give scrollBy headroom — the exact condition
+      // `html { scroll-behavior: smooth }` article sites create. Reset to the top so D is unclamped.
+      await page.evaluate(() => {
+        const style = document.createElement('style');
+        style.id = '__sp_smooth';
+        style.textContent = 'html{scroll-behavior:smooth !important;}';
+        document.documentElement.appendChild(style);
+        if (!document.getElementById('__sp_spacer')) {
+          const spacer = document.createElement('div');
+          spacer.id = '__sp_spacer';
+          spacer.style.cssText = 'height:12000px;width:1px;position:absolute;top:0;left:0;';
+          document.body.appendChild(spacer);
+        }
+        window.scrollTo(0, 0);
+      });
+      const cssBehavior = await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
+      // Grab + arm a drawing tool so the overlay is CAPTURING (pointerEvents:'auto'): only then
+      // does the iframe intercept the wheel and forward it (WHEEL_FORWARD -> host scrollBy). We arm
+      // 'r' but never drag, so no ink is drawn — we only need the capturing state.
+      await grabViaToolbar(page);
+      await page.mouse.click(cx, cy).catch(() => {});
+      await page.waitForTimeout(120);
+      await page.keyboard.press('r').catch(() => {});
+      await page.waitForTimeout(150);
+      if ((await pointerEventsOf(page)) !== 'auto') await grabViaToolbar(page);
+      const peCapturing = await pointerEventsOf(page);
+      // Dispatch a burst of wheel with a KNOWN total deltaY D over the overlay center, then wait
+      // WELL past any smooth-scroll animation so the resting scrollY is final.
+      const TICKS = 12, DELTA = 120, D = TICKS * DELTA;
+      const scrollBefore = await page.evaluate(() => window.scrollY);
+      await page.mouse.move(cx, cy);
+      for (let i = 0; i < TICKS; i++) { await page.mouse.wheel(0, DELTA); await page.waitForTimeout(40); }
+      await page.waitForTimeout(1200);
+      const scrollAfter = await page.evaluate(() => window.scrollY);
+      const scrolled = scrollAfter - scrollBefore;
+      const fidelity = D > 0 ? scrolled / D : 0;      // 1.0 = full input applied; <<1 = attenuated crawl
+      results['scroll-fidelity'] = {
+        url: TEST_URL, cssScrollBehavior: cssBehavior, pointerEventsCapturing: peCapturing,
+        dispatchedTotal: D, scrollBefore, scrollAfter, scrolled,
+        fidelity: Math.round(fidelity * 1000) / 1000, pass: fidelity >= 0.9,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 130000, 'scroll-fidelity');
+  } catch (e) { results['scroll-fidelity'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
 // ─── Matrix ─────────────────────────────────────────────────────────────────────
 function pf(b) { return b === true ? 'PASS' : b === false ? 'FAIL' : '—'; }
 function printMatrix() {
@@ -770,6 +841,7 @@ function printMatrix() {
   const nf = results['no-flip-mid-drag'] || {}, rg = results['regrab-from-idle'] || {};
   const sh = results['shortcut-hint'] || {}, wf = results['wheel-forward'] || {};
   const mf = results['midstroke-freeze'] || {}, cl = results['canvas-lock'] || {};
+  const sf = results['scroll-fidelity'] || {};
   const idlePass = ip.reachedIdle && ip.pointerEventsInIdle === 'none' && ip.settledStable && ip.drawingsStillVisible &&
     ip.clickPassedThrough && ip.wheelPassedThrough && ip.textSelectionPassedThrough;
   const rows = {
@@ -783,6 +855,7 @@ function printMatrix() {
     'wheel-forward (ANCH-03 / D1b)': wf.pass,
     'midstroke-freeze (D1b)': mf.pass,
     'canvas-lock (ANCH-03)': cl.pass,
+    'scroll-fidelity (06-UAT: smooth-scroll no attenuation)': sf.pass,
   };
   console.log('\n### Phase-6 Single-Mode / Canvas-Lock Validation Matrix\n');
   console.log('| Row | Result |');
@@ -821,6 +894,7 @@ function printMatrix() {
     'wheel-forward': () => wheelForwardRow(),
     'midstroke-freeze': () => midstrokeFreezeRow(),
     'canvas-lock': () => canvasLockRow(),
+    'scroll-fidelity': () => scrollFidelityRow(),
   };
   if (SCENARIO === 'all') { for (const fn of Object.values(run)) await fn(); }
   else if (run[SCENARIO]) { await run[SCENARIO](); }
