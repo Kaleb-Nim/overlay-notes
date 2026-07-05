@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-06-25)
 Phase: 06 (seamless-always-on-annotate) — EXECUTING
 Plan: 1 of 5
 Status: Executing Phase 06
-Last activity: 2026-07-05 — Phase 06 execution started
+Last activity: 2026-07-05 — Completed quick task 260705-sna: translucent Excalidraw UI chrome + toolbar hover hit-test + movable toolbar
 
 Progress: [██████████] 100% (5/5 phases complete)
 
@@ -79,6 +79,12 @@ None yet.
 [Issues that affect future work]
 
 - [Phase 1]: Excalidraw + WXT createIframeUi integration is the primary unknown — the spike IS the research. Validate iframe scroll-sync latency and transparent-overlay CSS against real sites (fixed navbars, extreme z-index).
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260705-sna | Make the Excalidraw top toolbar and side panel slightly translucent and add option to move the toolbar (toolbar overlaps site nav links and steals/misses clicks) | 2026-07-05 | 0fb8039 | [260705-sna-make-the-excalidraw-top-toolbar-and-side](./quick/260705-sna-make-the-excalidraw-top-toolbar-and-side/) |
 
 ## Deferred Items
 
