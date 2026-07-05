@@ -1,0 +1,144 @@
+---
+phase: 06-seamless-always-on-annotate
+plan: 05
+subsystem: validation-harness
+tags: [chrome-extension, mv3, playwright, e2e, single-mode, canvas-lock, uat, validation-only]
+
+# Dependency graph
+requires:
+  - phase: 06
+    plan: 02
+    provides: "content.ts single-mode derived-capture machine + wheel-forward + dblclick-grab host half"
+  - phase: 06
+    plan: 03
+    provides: "OverlayApp.tsx viewport lock (capture-phase wheel intercept + onChange reassert) + bounds/select/idle enactors"
+  - phase: 06
+    plan: 04
+    provides: "ToolbarApp two-state capture pill + slimmed popup + mode-free SW snapshot"
+provides:
+  - ".claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs: single-mode + canvas-lock validation matrix (10 scenarios, all PASS headed)"
+  - ".planning/phases/06-seamless-always-on-annotate/06-UAT.md: end-of-phase human-verify checklist (MV3 popup, real-SPA re-key, seamless-loop feel)"
+affects: []
+
+# Tech tracking
+tech-stack:
+  added: []
+  patterns:
+    - "Grab-first harness setup (Pitfall 4): a fresh single-mode overlay is 'none', so every draw grabs via the toolbar pill before the tool-pick + drag"
+    - "Deterministic deselect-to-idle: an empty-canvas click (the product's D3 idle path) instead of a focus-less keyboard Escape, which does not reliably reach the Excalidraw canvas from Playwright"
+    - "Zoom-lock probed indirectly via ink bbox size invariance (no external appState access to the iframe)"
+    - "Pin-tracking assertion: ink bbox y-shift must equal host scrollDelta (wheel-forward proves the drawing tracks the page 1:1, not an independent canvas pan)"
+
+key-files:
+  created:
+    - .planning/phases/06-seamless-always-on-annotate/06-UAT.md
+  modified:
+    - .claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs
+
+key-decisions:
+  - "Deselect via empty-canvas click, not keyboard Escape: Playwright's focus-less Escape did not reliably reach the canvas, leaving the drawn element selected (correctly capturing under D2) and mis-reading idle scenarios as flapping"
+  - "wheel-forward draws LOW in the viewport and scrolls a modest 360px so the ink stays on-screen for the pin-tracking measurement (a 720px scroll pushed it off-screen -> inkBox null)"
+  - "canvas-lock proves zoom==1 via ink bbox SIZE invariance (Ctrl+wheel + keyboard zoom) since the iframe's Excalidraw appState is not reachable from the host page context"
+  - "browse-unchanged scenario deleted outright (browse no longer exists); the old first-frame-grab 'auto' expectation inverted to fresh-clickthrough 'none' (D2)"
+
+patterns-established:
+  - "Single-mode validation matrix: 10 scenarios (fresh-clickthrough, idle-passthrough SC1, capture-on-tool SC2, capture-on-selection SC2/SC3, no-flip-mid-drag, regrab-from-idle SC3, shortcut-hint, wheel-forward, midstroke-freeze, canvas-lock) replacing the mode/browse-era matrix"
+
+requirements-completed: [MODE-06, ANCH-03]
+
+# Metrics
+duration: 16min
+completed: 2026-07-05
+status: complete
+---
+
+# Phase 6 Plan 05: Single-Mode + Canvas-Lock Validation Harness Summary
+
+**Rewrote `smart-passthrough-validate.cjs` from the Phase-5 mode/browse matrix into a 10-scenario single-mode + canvas-lock validation matrix — deleting the browse scenario, inverting the fresh-overlay expectation to click-through (`'none'`), rewriting the SC1/SC2/SC3 gap-closure scenarios, and adding wheel-forward / midstroke-freeze / canvas-lock — and confirmed all 10 scenarios PASS in a real headed Chromium against the freshly-built Plans 02/03/04 extension; created the `06-UAT.md` human-verify checklist for the three non-Playwright-addressable rows.**
+
+## Performance
+- **Duration:** ~16 min
+- **Started:** 2026-07-05T08:27:09Z
+- **Completed:** 2026-07-05T08:43Z
+- **Tasks:** 1 automatable (committed) + 1 human-verify checkpoint (awaiting approval)
+- **Files:** 1 created (`06-UAT.md`), 1 modified (harness)
+
+## Accomplishments (Task 1 — harness rewrite)
+- **Integration gate green.** `bunx wxt prepare && bun run compile` exits 0 (whole-project typecheck across Plans 01–04 — the first time all four waves are compiled together) and `bun run build` produces `.output/chrome-mv3`.
+- **Deleted browse, inverted fresh-overlay.** Removed the `browse-unchanged` scenario, its result plumbing, and its matrix row (`grep -c browse-unchanged` = 0). Inverted the old `first-frame-grab` `'auto'` expectation into `fresh-clickthrough` asserting a freshly-summoned overlay reads `'none'` (D2).
+- **Grab-first setup (Pitfall 4).** Added `grabViaToolbar` / `grabThenDraw`: a fresh single-mode overlay is `'none'`, so every draw grabs via the toolbar pill before the tool-pick + drag. Treated as a harness-level change, not a per-scenario patch.
+- **Rewrote the gap-closure scenarios.** `idle-passthrough` (SC1) grabs → draws → deselects and asserts it settles to `'none'` with a 5-sample no-oscillation stability probe, then host click + wheel + text-selection all pass through while ink stays painted. `capture-on-tool` (SC2) re-grabs from idle and arms a tool → `'auto'` sustained. `capture-on-selection` (SC2/SC3) double-clicks the ink bbox → grab + select (the dblclick-grab test). `regrab-from-idle` (SC3) re-grabs → selects → releases back to `'none'`, proving no dead-end.
+- **Added the canvas-lock scenarios.** `wheel-forward` (ANCH-03/D1b): wheel over the capturing overlay scrolls the host AND the ink bbox tracks the scroll 1:1 (measured pin error **0px**), proving the canvas did not pan independently. `midstroke-freeze` (D1b): mid-stroke wheel is frozen (host `scrollY` unchanged), resuming after pointer up. `canvas-lock` (ANCH-03): Ctrl+wheel and keyboard zoom keep the ink bbox size unchanged, proving zoom stays locked at 1.
+- **Updated shortcut-hint copy asserts.** Pill label is `Annotate`/`Click-through` (never `Browse`), `aria-keyshortcuts === 'Alt+Shift+E'`, the platform hint (`⌥⇧E`/`Alt+Shift+E`) is present, the aria-label states a grab/release action on the canvas, PLUS a negative assertion scanning every toolbar element's computed + inline styles for the retired browse-grey (`rgb 71,85,105` / `#94a3b8` = `rgb 148,163,184`) — absent.
+
+## Validation Matrix (headed Playwright, `.output/chrome-mv3`) — 10/10 PASS
+| Scenario | Requirement | Result |
+|----------|-------------|--------|
+| fresh-clickthrough | D2 | PASS |
+| idle-passthrough | SC1 | PASS |
+| capture-on-tool | SC2 | PASS |
+| capture-on-selection | SC2/SC3 | PASS |
+| no-flip-mid-drag | Pitfall 1 | PASS |
+| regrab-from-idle | SC3 | PASS |
+| shortcut-hint | MODE-05 | PASS |
+| wheel-forward | ANCH-03/D1b | PASS |
+| midstroke-freeze | D1b | PASS |
+| canvas-lock | ANCH-03 | PASS |
+
+`<RESULT_JSON>` present; no `browse-unchanged` anywhere in output or source.
+
+## Task Commits
+1. **Task 1: Rewrite the harness for single-mode + canvas lock** — `f675cd5` (test)
+
+_Plan metadata (SUMMARY + 06-UAT.md) committed separately after this file._
+
+## Files Created/Modified
+- `.claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs` — rewritten: single-mode header/doc block, grab-first draw helpers, `deselectToIdle`, 10 scenarios (browse deleted), new matrix rows.
+- `.planning/phases/06-seamless-always-on-annotate/06-UAT.md` — created: the automated-matrix record + the three human-verify checks (PENDING).
+
+## Deviations from Plan
+
+### Auto-fixed Issues (Rule 1 — harness setup bugs surfaced by the first headed run; validation-only, no production change)
+
+**1. [Rule 1 - Bug] Idle scenarios never reached idle because a focus-less Escape did not deselect**
+- **Found during:** Task 1 first full headed run (idle-passthrough / capture-on-tool / regrab-from-idle FAIL, all reading a stuck `'auto'`).
+- **Diagnosis:** After drawing, Excalidraw leaves the new element SELECTED, which correctly holds capture (`'auto'`) under D2 ("capture engages while an element is selected"). The scenarios relied on a keyboard `Escape` to deselect, but Playwright's focus-less Escape did not reliably reach the Excalidraw canvas, so the element stayed selected and the harness mis-read correct behavior as an SC1 flap. (Passthrough sub-checks all passed, confirming the overlay does reach `'none'` once actually deselected.)
+- **Fix:** Added a shared `deselectToIdle` helper that clicks an empty canvas region (the product's D3 "first empty-canvas click" idle path) with an Escape fallback and retries; used in `reachIdlePassthrough` and `capture-on-selection`.
+- **Files modified:** harness only.
+- **Commit:** `f675cd5`.
+
+**2. [Rule 1 - Bug] wheel-forward measured `inkAfter=null` because the drawing scrolled off-screen**
+- **Found during:** Task 1 first headed run (wheel-forward FAIL — `inkAfter` null after a 720px scroll).
+- **Diagnosis:** The drawing was placed in the upper third; a 6-tick (~720px) scroll pushed it above the viewport top, so `inkBox` returned null and the pin-tracking check could not run — ironically because the ink tracked the scroll correctly.
+- **Fix:** Draw low in the viewport (0.7·height) and scroll a modest 3 ticks (~360px) so the ink stays on-screen; the pin-tracking assertion then measured a 360px ink shift against a 360px host scroll (error 0px).
+- **Files modified:** harness only.
+- **Commit:** `f675cd5`.
+
+## Threat Model
+- **T-06-12 (harness accidentally edits production source, mitigate):** upheld — `git diff --name-only HEAD -- components entrypoints` is empty; the only tracked change is the harness file (and the two `.planning` docs). Validation-only by contract.
+- **T-06-SC (package installs, accept):** no packages installed; `bun install` in the fresh worktree restored the already-audited lockfile; the harness runs under the established `PLAYWRIGHT_PATH` exception.
+
+## Known Stubs
+None. The harness drives the real built extension end-to-end; no mock/placeholder data paths.
+
+## Human-Verify Checkpoint (Task 2 — NOT self-approved)
+Task 2 is a `checkpoint:human-verify`. The three non-Playwright-addressable rows are recorded as PENDING in `06-UAT.md` and require developer confirmation on a loaded unpacked build:
+1. MV3 action popup shows exactly two controls (no Mode row, no "Browse").
+2. Real-SPA `pushState` re-key: note reappears on the original view, no leak.
+3. Seamless-loop feel: draw → use page → scroll (page scrolls, note pinned) → draw → double-click re-grab → release, with zero mode management and no visible-but-uneditable state.
+
+On approval, the folded todo `.planning/todos/pending/2026-07-05-smart-passthrough-ux-modifications.md` (its SC1/SC2/SC3 items closed by this phase) is deleted. The executor does not delete it or self-approve.
+
+## Next Phase Readiness
+- The phase's automated acceptance gate is green (10/10 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
+- Remaining before phase close: the three human-verify rows in `06-UAT.md` and (on approval) deletion of the folded todo.
+
+## Self-Check: PASSED
+- Files: `.claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs`, `.planning/phases/06-seamless-always-on-annotate/06-UAT.md`, `.planning/phases/06-seamless-always-on-annotate/06-05-SUMMARY.md` — FOUND.
+- Commit `f675cd5` (Task 1) — FOUND in git history.
+- Harness `all` run: 10/10 PASS, `<RESULT_JSON>` present, `browse-unchanged` count = 0 in both output and source.
+- No production diff (`components/`, `entrypoints/`) — clean.
+
+---
+*Phase: 06-seamless-always-on-annotate*
+*Completed: 2026-07-05*
