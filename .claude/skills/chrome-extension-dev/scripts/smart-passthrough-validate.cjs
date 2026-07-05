@@ -65,6 +65,10 @@
  *   dblclick-text     (fix-cycle 2 I2)— dblclick an EMPTY non-interactive host area -> Excalidraw text
  *                                     editor opens + committed text adds a scene element; a dblclick on
  *                                     a host <a> link passes through untouched (no grab; navigates).
+ *   hotkey-after-release-cycle (fc3)— grab -> draw -> release via the toolbar PILL (which traps keyboard
+ *                                     focus in the toolbar iframe) -> a tool hotkey pressed WITHOUT
+ *                                     re-focusing the host must still engage capture AND the armed tool
+ *                                     must receive a subsequent drag (new element). RED pre-fix.
  *
  * NOT Playwright-addressable -> human-verify (printed in the matrix as 'human-verify',
  * NOT FAIL; see 06-UAT.md): the MV3 action popup contents (Mode-row removal), the
@@ -982,6 +986,80 @@ async function dblclickTextRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
+// hotkey-after-release-cycle (fix-cycle 3 — "after I click, the hotkey doesn't work"):
+// the ORIGINAL hotkey-from-idle row tested a FRESH overlay that never went through a
+// capture→release→toolbar-interaction cycle, so it passed vacuously. The real bug appears
+// AFTER the user has grabbed + drawn + released via the toolbar PILL: a pill click gives the
+// toolbar <button> DOM focus, so `document.activeElement` becomes the TOOLBAR iframe — a third
+// keyboard-focus context neither the host-document tool-hotkey forwarder nor Excalidraw covers,
+// so the next tool hotkey is silently dropped. This row walks the FULL sequence and asserts (a)
+// the reproducing precondition (focus is on the toolbar iframe after the pill release), (b) a
+// tool hotkey pressed WITHOUT re-focusing the host still engages capture ('auto'), and (c) the
+// armed tool actually receives a subsequent drag (a new scene element / ink appears). Pre-fix it
+// FAILS at (b)/(c) (the key lands in the toolbar iframe and dies); post-fix the content script
+// blurs the toolbar so the key reaches the host forwarder. NOTE: deliberately NO focusHost()
+// before the hotkey — that would move focus to the host and mask the bug.
+async function hotkeyAfterReleaseCycleRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
+      const box = { x1: cx - 70, y1: cy - 35, x2: cx + 70, y2: cy + 35 };
+      // ARM + INTERACT: grab via the pill, arm a tool, draw a rect and STAY capturing (no final
+      // Escape) so the new element is left SELECTED — the state a real user is in right before
+      // they release. (drawRect's trailing Escape would deselect to idle first, so a following
+      // pill click would GRAB, not release — masking the bug.)
+      const inkBefore = await drawAndStayCapturing(page, frame, box.x1, box.y1, box.x2, box.y2);
+      // RELEASE via the toolbar PILL (the reproducing path — this is what traps focus on the
+      // toolbar). A tool/selection is still armed, so the content posts FORCE_IDLE → 'none'.
+      await clickToolbar(page);
+      const reachedIdle = await waitPointerEvents(page, 'none', 12, 120);
+      const peIdle = await pointerEventsOf(page);
+      // DIAGNOSTIC (not a pass gate): whether keyboard focus is on the TOOLBAR iframe right
+      // after the pill release. PRE-FIX this is `true` (the focus trap that kills the hotkey);
+      // POST-FIX the content script blurs the toolbar so it is `false`. It is recorded as
+      // evidence but NOT gated on — the behavioral outcome (engaged + drew) is the regression
+      // guard, so the row stays green regardless of the exact post-fix resting focus.
+      const activeIsToolbar = await page.evaluate(() => {
+        const a = document.activeElement;
+        return !!(a && a.tagName === 'IFRAME' && a.getAttribute('src') && a.getAttribute('src').includes('toolbar.html'));
+      });
+      // HOTKEY: press a tool hotkey WITHOUT touching the host first (focus is on the toolbar).
+      await page.keyboard.press('r');
+      const engaged = await waitPointerEvents(page, 'auto', 15, 120);
+      const peAfterHotkey = await pointerEventsOf(page);
+      // DRAW: the armed tool must actually receive a subsequent drag → a NEW element appears.
+      const drawBox = { x1: cx - 160, y1: cy + 60, x2: cx - 40, y2: cy + 150 };
+      await page.mouse.move(drawBox.x1, drawBox.y1);
+      await page.mouse.down();
+      await page.mouse.move((drawBox.x1 + drawBox.x2) / 2, (drawBox.y1 + drawBox.y2) / 2, { steps: 6 });
+      await page.mouse.move(drawBox.x2, drawBox.y2, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+      const inkAfter = await inkBox(frame);
+      // A new rect drawn below-left of the first grows the union bbox (maxY down and/or minX left)
+      // AND adds ink pixels; require BOTH the bbox to expand and the pixel count to grow so a mere
+      // re-render can't spoof it.
+      const bboxGrew = !!(inkBefore && inkAfter) &&
+        (inkAfter.maxY > inkBefore.maxY + 20 || inkAfter.minX < inkBefore.minX - 20);
+      const inkGrew = !!(inkBefore && inkAfter) && inkAfter.count > inkBefore.count + 20;
+      const drewNewElement = bboxGrew && inkGrew;
+      results['hotkey-after-release-cycle'] = {
+        url: TEST_URL, reachedIdle, pointerEventsInIdle: peIdle, activeIsToolbar,
+        engaged, peAfterHotkey, inkBefore, inkAfter, bboxGrew, inkGrew, drewNewElement,
+        hotkeyEngagedCapture: engaged && peAfterHotkey === 'auto',
+        pass: reachedIdle && engaged && peAfterHotkey === 'auto' && drewNewElement,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 130000, 'hotkey-after-release-cycle');
+  } catch (e) { results['hotkey-after-release-cycle'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
 // ─── Matrix ─────────────────────────────────────────────────────────────────────
 function pf(b) { return b === true ? 'PASS' : b === false ? 'FAIL' : '—'; }
 function printMatrix() {
@@ -992,6 +1070,7 @@ function printMatrix() {
   const mf = results['midstroke-freeze'] || {}, cl = results['canvas-lock'] || {};
   const sf = results['scroll-fidelity'] || {};
   const hk = results['hotkey-from-idle'] || {}, dt = results['dblclick-text'] || {};
+  const hrc = results['hotkey-after-release-cycle'] || {};
   const idlePass = ip.reachedIdle && ip.pointerEventsInIdle === 'none' && ip.settledStable && ip.drawingsStillVisible &&
     ip.clickPassedThrough && ip.wheelPassedThrough && ip.textSelectionPassedThrough;
   const rows = {
@@ -1008,6 +1087,7 @@ function printMatrix() {
     'scroll-fidelity (06-UAT: smooth-scroll no attenuation)': sf.pass,
     'hotkey-from-idle (fix-cycle 2 Item 1: idle tool hotkeys engage capture, editable ignored)': hk.pass,
     'dblclick-text (fix-cycle 2 Item 2: empty dblclick creates text, host link passes through)': dt.pass,
+    'hotkey-after-release-cycle (fix-cycle 3: hotkey works after grab→draw→pill-release focus trap)': hrc.pass,
   };
   console.log('\n### Phase-6 Single-Mode / Canvas-Lock Validation Matrix\n');
   console.log('| Row | Result |');
@@ -1049,6 +1129,7 @@ function printMatrix() {
     'scroll-fidelity': () => scrollFidelityRow(),
     'hotkey-from-idle': () => hotkeyFromIdleRow(),
     'dblclick-text': () => dblclickTextRow(),
+    'hotkey-after-release-cycle': () => hotkeyAfterReleaseCycleRow(),
   };
   if (SCENARIO === 'all') { for (const fn of Object.values(run)) await fn(); }
   else if (run[SCENARIO]) { await run[SCENARIO](); }
