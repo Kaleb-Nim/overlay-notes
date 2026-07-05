@@ -197,6 +197,40 @@ Two more items surfaced during the step-3 (seamless-loop) human-verify.
 - The three `06-UAT.md` human-verify rows stay **PENDING** — the human re-verifies the enriched
   seamless-loop step (now including idle hotkeys + double-click-to-create-text) on the rebuild.
 
+### Fix-cycle-3 addendum — idle hotkeys still dead after a toolbar-pill release (Item 1 re-opened)
+
+- **Reported (verbatim):** "The hotkey only worked in click-through mode when it was initially in
+  annotate mode and when I scrolled away and I don't click the screen. After I click the screen
+  and move, the hotkey doesn't work."
+- **Why fix-cycle 2 (17bf0bb) was incomplete:** the `hotkey-from-idle` guard only exercised a
+  FRESH overlay (focus still on host/canvas), so it passed vacuously. It never covered the real
+  post-interaction state: after grab → draw → **release via the toolbar pill**.
+- **Real root cause (found empirically, not assumed):** a two-sided state trace + a
+  `document.activeElement` probe showed the pill `<button>` takes DOM focus on click, so
+  `document.activeElement` becomes the **TOOLBAR iframe** — a third keyboard-focus context that
+  neither the host-document tool-hotkey forwarder nor Excalidraw (overlay-iframe-focus only)
+  covers. The forwarder's content-side trace was **empty** in that state (the keydown never
+  reached the host document). Activeelement path: `OVERLAY (idle) → TOOLBAR (grab) → OVERLAY
+  (draw) → TOOLBAR (release)`. The trace also exposed a latent fragility: `setActiveTool` does
+  not synchronously fire `onChange`, so the enactor's bare reassert re-posted the STALE idle
+  intent and capture only engaged if the async onChange happened to land its `{true}` afterward.
+- **Fix (two minimal changes):**
+  - `entrypoints/content.ts` `handleGrabToggle` — blur the toolbar iframe when it holds keyboard
+    focus after a grab/release, returning focus to the host document where `onToolHotkey` fires
+    (guarded to the pill-click path so a canvas/host Alt+Shift+E never yanks focus off the canvas).
+  - `components/OverlayApp.tsx` TOOL_HOTKEY enactor — set `lastWantsCaptureRef` to the armed
+    tool's derived intent (any non-selection tool captures) and reassert un-gated, so the correct
+    `CAPTURE_INTENT` posts immediately instead of racing the async onChange.
+- **Regression guard:** new permanent `hotkey-after-release-cycle` scenario in
+  `smart-passthrough-validate.cjs` — grab → draw + stay capturing → pill release → hotkey WITHOUT
+  re-focusing the host must engage capture AND draw a new element. Verified **RED** pre-fix
+  (`activeIsToolbar=true`, `engaged=false`, `drewNewElement=false`) and **GREEN** post-fix
+  (`activeIsToolbar=false`, `engaged=true`, `drewNewElement=true`). Full headed matrix now
+  **14/14 PASS**; `bun run compile` + `bun run build` green.
+- **Commits:** `0414c91` (production fix) · `2fc381d` (regression scenario) · docs (this file + `06-UAT.md`).
+- The three `06-UAT.md` human-verify rows remain **PENDING** — the human re-verifies the
+  seamless-loop step (now including the pill-release → hotkey case, step 5b) on the rebuild.
+
 ## Next Phase Readiness
 - The phase's automated acceptance gate is green (11/11 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
 - Remaining before phase close: the three human-verify rows in `06-UAT.md` and (on approval) deletion of the folded todo.

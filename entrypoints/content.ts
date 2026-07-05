@@ -318,6 +318,21 @@ export default defineContentScript({
         grabLatch = true;
       }
       applyCapture();
+      // Phase 6 (fix-cycle 3) — release the toolbar's keyboard focus. A pill CLICK
+      // gives the toolbar <button> DOM focus, so `document.activeElement` becomes the
+      // TOOLBAR iframe — a THIRD keyboard-focus context that neither the host-document
+      // tool-hotkey forwarder (fires only on host focus) NOR Excalidraw (handles keys
+      // only when the OVERLAY iframe has focus) covers. Left there, every subsequent
+      // tool hotkey the user presses lands in the toolbar iframe and is silently
+      // dropped — the UAT-reported "after I click, the hotkey doesn't work". Blurring
+      // the toolbar iframe returns focus to the host document, where `onToolHotkey`
+      // then fires and forwards the key. The guard scopes the blur to the pill-click
+      // path only: a GRAB_TOGGLE forwarded from the OVERLAY iframe (Alt+Shift+E in the
+      // canvas) or the host-document Alt+Shift+E leaves `activeElement` elsewhere, so
+      // we never yank focus off the canvas mid-annotate.
+      if (toolbarIframe && document.activeElement === toolbarIframe) {
+        toolbarIframe.blur();
+      }
     }
 
     // Phase 6 (fix-cycle 2) — the verified @excalidraw/excalidraw 0.18.1 single-key
