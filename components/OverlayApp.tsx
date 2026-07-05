@@ -639,8 +639,19 @@ export function OverlayApp() {
             type: event.data.tool,
           } as SetActiveToolArg);
           focusCanvas();
-          // Anti-flap sync-point: the tool change will also post the intent flip via
-          // onChange; re-assert un-gated to heal any prior loss.
+          // Phase 6 (fix-cycle 3) — engage capture DETERMINISTICALLY, not via the
+          // stale reassert. `setActiveTool` does NOT synchronously fire `onChange`
+          // (verified: `getAppState().activeTool` still reads the OLD tool right after
+          // the call), so a bare `reassertCaptureIntent()` here re-posts the PRE-arm
+          // idle value (`lastWantsCaptureRef` is still false) — capture then only
+          // engages if the async onChange happens to fire AND land its {true} after
+          // this post. That ordering is fragile. Since the forwarder only fires while
+          // click-through (nothing selected, no interaction), the armed tool alone
+          // decides the intent: any non-selection tool captures. Set
+          // `lastWantsCaptureRef` to that derived value and re-assert un-gated so the
+          // correct CAPTURE_INTENT is posted immediately; the follow-up onChange then
+          // agrees (its change-gate sees no flip) instead of racing this post.
+          lastWantsCaptureRef.current = event.data.tool !== 'selection';
           reassertCaptureIntent();
         }
         return;
