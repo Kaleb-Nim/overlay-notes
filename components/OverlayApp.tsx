@@ -14,6 +14,7 @@ import {
   NOTES_CHANGED,
   OVERLAY_READY,
   REQUEST_MODE_TOGGLE,
+  WHEEL_FORWARD,
 } from '@/components/messages';
 
 // Derive the onChange / excalidrawAPI signatures straight from the component's
@@ -191,6 +192,19 @@ export function OverlayApp() {
   // to {0,0}: until the first SCROLL_SYNC the page is at scroll-origin anyway.
   const lastScrollRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
+  // Phase 6 (ANCH-03 / D1 / D1b) — canvas viewport lock state.
+  // `pointerDownRef` is set by capture-phase pointerdown/up/cancel window
+  // listeners so the wheel interceptor can FREEZE (swallow) wheel deltas while a
+  // stroke is in progress (D1b mid-stroke freeze — Pitfall 3 requires the pointer
+  // tracking to live in the SAME iframe context as the wheel handler so the freeze
+  // decision is synchronous with the event, never racing a postMessage from the
+  // host). `reassertPendingRef` guards the Layer-2 scroll/zoom reassert so at most
+  // ONE requestAnimationFrame is queued during a sustained space-drag (no rAF
+  // pileup); it is set when a drift is detected in onChange and cleared inside the
+  // deferred callback (RESEARCH Pattern 1 Layer 2, Pitfall 2).
+  const pointerDownRef = useRef(false);
+  const reassertPendingRef = useRef(false);
+
   // Write the current pending scene for `key` to IndexedDB now, clearing the
   // debounce. No-op when there is no key or no pending scene.
   function writePendingSave(key: string | null) {
@@ -256,6 +270,52 @@ export function OverlayApp() {
     if (wantsCapture !== lastWantsCaptureRef.current) {
       lastWantsCaptureRef.current = wantsCapture;
       window.parent?.postMessage({ type: CAPTURE_INTENT, wantsCapture }, '*');
+    }
+
+    // Phase 6 (ANCH-03 / D1 Layer 2) — scroll/zoom reassert guard. This is the
+    // catch-all BACKSTOP for every pan/zoom surface the capture-phase wheel lock
+    // (Layer 1) does NOT intercept: space-drag pan, the hand tool (`h`), keyboard
+    // zoom (Ctrl+=/Ctrl+-/Shift+1), and any GestureEvent pinch residue. The
+    // canonical viewport is fully determined by the host scroll offset already
+    // cached in `lastScrollRef` (scene origin pinned to document origin) and zoom
+    // locked at 1; if Excalidraw's appState has drifted off either, snap it back.
+    //
+    // Placed here — BEFORE the `isRestoringRef` early-return — deliberately, so the
+    // lock holds even during a re-key restore (mirrors the read-only CAPTURE_INTENT
+    // post above). It is READ-ONLY apart from scheduling one deferred updateScene.
+    //
+    // NEVER call updateScene synchronously inside onChange (Pitfall 2: re-entering
+    // the update cycle risks max-update-depth warnings / dropped frames). Defer one
+    // requestAnimationFrame, guarded by `reassertPendingRef` so a sustained drag
+    // queues at most one frame. Re-read `lastScrollRef` INSIDE the callback: a newer
+    // SCROLL_SYNC may have landed between detection and the frame, and stomping it
+    // with a stale value would fight the scroll loop. `CaptureUpdateAction.NEVER`
+    // keeps every reassert off the undo stack (same discipline as SCROLL_SYNC).
+    // Loop-safety: the reassert triggers one more onChange whose values now equal
+    // canonical → the guard is silent → converges in exactly one extra frame.
+    const wantX = -lastScrollRef.current.x;
+    const wantY = -lastScrollRef.current.y;
+    if (
+      (appState.scrollX !== wantX ||
+        appState.scrollY !== wantY ||
+        appState.zoom.value !== 1) &&
+      !reassertPendingRef.current
+    ) {
+      reassertPendingRef.current = true;
+      requestAnimationFrame(() => {
+        reassertPendingRef.current = false;
+        apiRef.current?.updateScene({
+          appState: {
+            scrollX: -lastScrollRef.current.x,
+            scrollY: -lastScrollRef.current.y,
+            // `zoom.value` is the branded NormalizedZoomValue; cast the literal 1
+            // at the boundary via the component's own appState type alias (mirrors
+            // the existing restore-path casts — no fragile internal type import).
+            zoom: { value: 1 as ChangeAppState['zoom']['value'] },
+          },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      });
     }
 
     // CR-01: while a re-key restore is in flight, `currentKeyRef` already points
@@ -500,6 +560,50 @@ export function OverlayApp() {
     }
     window.addEventListener('keydown', onModeHotkey, true);
 
+    // Phase 6 (ANCH-03 / D1 Layer 1) — capture-phase wheel interception: THE canvas
+    // lock and the D1b delta source. Excalidraw 0.18.1 binds its `handleWheel` to the
+    // component CONTAINER element in the BUBBLE phase (`{passive:false}`) — verified in
+    // the installed bundle. A capture-phase listener on the iframe's own `window`
+    // therefore fires BEFORE that handler every time, regardless of registration
+    // order. Always preventDefault() + stopPropagation() so Excalidraw's handler never
+    // runs (no wheel pan, no Ctrl/Cmd+wheel zoom, no trackpad pinch — Chromium delivers
+    // pinch as ctrl+wheel) AND the browser never zooms the page. Then decide what to
+    // forward to the host:
+    //   - pointer down (mid-stroke): swallow — freezing wheel mid-stroke prevents a
+    //     wheel tick from warping the in-progress line (D1b freeze, Pitfall 3).
+    //   - Ctrl/Cmd (zoom gesture): swallow — do NOT scroll the page on a zoom attempt.
+    //   - otherwise: post WHEEL_FORWARD{dx,dy}; the content script accumulates the
+    //     deltas and window.scrollBy()s the HOST, and the drawings track via the
+    //     existing SCROLL_SYNC loop (single scroll authority stays the host page).
+    // '*' targetOrigin per WR-01 (Chromium drops a pinned extension origin for this
+    // cross-process iframe).
+    function onWheelCapture(e: WheelEvent) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (pointerDownRef.current) return; // mid-stroke freeze
+      if (e.ctrlKey || e.metaKey) return; // zoom gesture — swallow, don't scroll
+      window.parent?.postMessage(
+        { type: WHEEL_FORWARD, dx: e.deltaX, dy: e.deltaY },
+        '*',
+      );
+    }
+    // Track pointer up/down in the SAME context as the wheel handler (capture phase
+    // so Excalidraw's own pointer handlers cannot hide the event) — the mid-stroke
+    // freeze decision is then synchronous with the wheel event (Pitfall 3).
+    const onPointerDown = () => {
+      pointerDownRef.current = true;
+    };
+    const onPointerUp = () => {
+      pointerDownRef.current = false;
+    };
+    window.addEventListener('wheel', onWheelCapture, {
+      capture: true,
+      passive: false,
+    });
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerUp, true);
+
     // Handshake: tell the content script we are now listening so it (re)sends the
     // page key. The content script's single onMount URL_PUSH races this React
     // mount and is normally lost (this listener attaches after it fires), which
@@ -512,6 +616,14 @@ export function OverlayApp() {
     return () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('keydown', onModeHotkey, true);
+      // Phase 6 — remove the capture-phase wheel lock + pointer-tracking listeners
+      // so no leaked capture-phase listeners survive a remount (they would double
+      // preventDefault every wheel and desync `pointerDownRef`). Same {capture:true}
+      // registration flags must be passed to removeEventListener to match.
+      window.removeEventListener('wheel', onWheelCapture, { capture: true });
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerUp, true);
       // Flush any pending save on unmount so the last strokes survive the
       // overlay being torn down.
       writePendingSave(currentKeyRef.current);
