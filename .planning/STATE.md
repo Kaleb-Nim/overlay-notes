@@ -8,7 +8,7 @@ status: executing
 stopped_at: Phase 06 planned (5 plans, 3 waves, plan-checker PASSED) — ready for /gsd-execute-phase 6
 last_updated: "2026-07-05T05:47:05.920Z"
 last_activity: 2026-07-05
-last_activity_desc: Phase 06 execution started
+last_activity_desc: Completed quick task 260705-s0o (Excalidraw chrome hide-when-idle)
 progress:
   total_phases: 6
   completed_phases: 5
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-06-25)
 Phase: 06 (seamless-always-on-annotate) — EXECUTING
 Plan: 1 of 5
 Status: Executing Phase 06
-Last activity: 2026-07-05 — Phase 06 execution started
+Last activity: 2026-07-05 — Completed quick task 260705-s0o: hide Excalidraw chrome when overlay is click-through
 
 Progress: [██████████] 100% (5/5 phases complete)
 
@@ -79,6 +79,12 @@ None yet.
 [Issues that affect future work]
 
 - [Phase 1]: Excalidraw + WXT createIframeUi integration is the primary unknown — the spike IS the research. Validate iframe scroll-sync latency and transparent-overlay CSS against real sites (fixed navbars, extreme z-index).
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260705-s0o | Fix Excalidraw top toolbar overlapping website nav links and click misrouting (hide chrome when click-through) | 2026-07-05 | 97a2b14 | [260705-s0o-fix-excalidraw-top-toolbar-overlapping-w](./quick/260705-s0o-fix-excalidraw-top-toolbar-overlapping-w/) |
 
 ## Deferred Items
 
