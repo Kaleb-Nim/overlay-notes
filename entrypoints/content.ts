@@ -11,12 +11,14 @@ import {
   isReleaseGrab,
   isToggleOverlay,
   isWheelForward,
+  CREATE_TEXT,
   REPORT_STATE,
   SCROLL_SYNC,
   SELECT_ELEMENT,
   TOOL_HOTKEY,
   URL_PUSH,
   type CaptureStateMessage,
+  type CreateTextMessage,
   type ForceIdleMessage,
   type ReportStateMessage,
   type ScrollSyncMessage,
@@ -356,6 +358,24 @@ export default defineContentScript({
       );
     }
 
+    // True when a dblclick target is INTERACTIVE host content that a double-click should
+    // reach untouched (navigate a link, activate a button, edit a field). Broader than
+    // `isEditableTarget`: a dblclick on a link/button must pass through so the page's own
+    // behavior runs, per the accepted click-through caveat (D3). Used by the dblclick
+    // miss-branch to decide between "create text" and "leave the host alone".
+    function isInteractiveTarget(target: EventTarget | null): boolean {
+      const el = target instanceof Element ? target : null;
+      if (!el) return false;
+      if (
+        el.closest(
+          'a, button, input, textarea, select, [contenteditable]:not([contenteditable="false"]), summary, label, [role="button"], [role="link"], [role="textbox"], [role="menuitem"]',
+        )
+      ) {
+        return true;
+      }
+      return el instanceof HTMLElement && el.isContentEditable;
+    }
+
     // HOTKEY (MODE-01): capture-phase keydown so we see the combo BEFORE the host
     // page and can stop it from also acting. Chosen combo: Alt+Shift+E (modifier-
     // rich to avoid collisions with host shortcuts on Gmail/Notion etc). We call
@@ -394,7 +414,24 @@ export default defineContentScript({
           docY >= b.y - HIT_PAD &&
           docY <= b.y + b.h + HIT_PAD,
       );
-      if (!hit) return;
+      if (!hit) {
+        // Phase 6 (fix-cycle 2) — MISS branch: an empty-area dblclick creates text (native
+        // Excalidraw behavior). Only when the dblclick did NOT land on interactive host
+        // content (a link/button/field must keep its own double-click behavior — the
+        // accepted click-through caveat). Grab (same latch path as the hit branch) and ask
+        // the iframe to open a text editor at the CLIENT (viewport) coords: the overlay
+        // iframe is a full-viewport `fixed inset:0` element, so client coords map 1:1 into
+        // its canvas (no document-space conversion — unlike the hit-test above, which
+        // compares against document-space bounds).
+        if (isInteractiveTarget(e.target)) return;
+        grabLatch = true;
+        applyCapture();
+        currentIframe?.contentWindow?.postMessage(
+          { type: CREATE_TEXT, x: e.clientX, y: e.clientY } satisfies CreateTextMessage,
+          '*',
+        );
+        return;
+      }
       grabLatch = true;
       applyCapture();
       currentIframe?.contentWindow?.postMessage(

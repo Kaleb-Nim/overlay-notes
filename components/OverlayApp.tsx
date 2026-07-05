@@ -12,6 +12,7 @@ import {
   ELEMENT_BOUNDS,
   GRAB_TOGGLE,
   isClearPage,
+  isCreateText,
   isForceIdle,
   isScrollSync,
   isSelectElement,
@@ -642,6 +643,38 @@ export function OverlayApp() {
           // onChange; re-assert un-gated to heal any prior loss.
           reassertCaptureIntent();
         }
+        return;
+      }
+
+      // Phase 6 (fix-cycle 2) — CREATE_TEXT enactor (double-click empty area -> text). The
+      // content script's dblclick miss-branch grabbed (grabLatch=true + applyCapture) and
+      // asks us to enact Excalidraw's native double-click-to-create-text at the given CLIENT
+      // coords. Excalidraw 0.18.1 binds `handleCanvasDoubleClick` to the interactive canvas
+      // and creates+opens a text editor from a `dblclick` whose `clientX/clientY` it reads —
+      // BUT only while the Selection tool is active (verified in the bundle). This path only
+      // fires from idle click-through, where the tool IS Selection, so we dispatch a
+      // synthetic `dblclick` on the interactive canvas at (x,y) rather than forcing a tool
+      // switch (which would both fail the Selection-only guard and not flush synchronously).
+      // Focus the canvas first so the opened text editor receives typing. The resulting
+      // editingTextElement makes `deriveWantsCapture` true -> capture engages via onChange.
+      if (isCreateText(event.data)) {
+        const { x, y } = event.data;
+        focusCanvas();
+        const canvas = document.querySelector('.excalidraw__canvas.interactive');
+        if (canvas instanceof HTMLElement) {
+          canvas.dispatchEvent(
+            new MouseEvent('dblclick', {
+              bubbles: true,
+              cancelable: true,
+              view: window,
+              clientX: x,
+              clientY: y,
+            }),
+          );
+        }
+        // Anti-flap sync-point: the text edit will post the intent flip via onChange;
+        // re-assert un-gated to heal any prior loss.
+        reassertCaptureIntent();
         return;
       }
 
