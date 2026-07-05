@@ -14,11 +14,12 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 ### Modes
 
-- [ ] **MODE-01**: User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut
+- [ ] **MODE-01**: User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut *(superseded by MODE-06 in Phase 6 — the mode toggle is removed in favor of a single always-on click-through annotate mode)*
 - [ ] **MODE-02**: The current mode (annotate vs browse) is always visually obvious to the user
 - [ ] **MODE-03**: In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page
 - [ ] **MODE-04**: In annotate mode, when the Selection tool is active and no element is selected, the overlay is click-through so the user can use the page normally; capture resumes automatically when a drawing tool is active or an element is selected, and the user can re-grab the canvas to edit existing drawings (post-v1.0)
 - [ ] **MODE-05**: The annotate↔browse keyboard shortcut is discoverable from the toolbar control — shown alongside the Annotate/Browse label, rendered platform-aware (post-v1.0)
+- [ ] **MODE-06**: The overlay has a single always-on annotate experience — no annotate/browse mode toggle anywhere; click-through is the resting state, the overlay captures input automatically exactly while a drawing tool is active or an element is selected/being edited, and existing drawings can always be re-grabbed for editing with no dead-end (supersedes the MODE-01 toggle) (post-v1.0)
 
 ### Sketch tools
 
@@ -29,6 +30,7 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 - [ ] **ANCH-01**: Drawings are anchored to the page document so they scroll with the content (a sketch beside a paragraph stays beside that paragraph)
 - [ ] **ANCH-02**: Anchoring tracks scrolling smoothly without noticeable jank or degrading the host page's performance
+- [ ] **ANCH-03**: The Excalidraw canvas cannot be panned or zoomed independently of the page — wheel/trackpad/keyboard scrolling always scrolls the host page, the scene offset is driven exclusively by host-page scroll sync, and canvas zoom stays locked, so notes never drift from the content they annotate (post-v1.0)
 
 ### Persistence
 
@@ -98,11 +100,13 @@ Which phases cover which requirements. Populated during roadmap creation.
 | PERSIST-04 | Phase 4 | Pending |
 | MODE-04 | Phase 5 | Pending |
 | MODE-05 | Phase 5 | Pending |
+| MODE-06 | Phase 6 | Pending |
+| ANCH-03 | Phase 6 | Pending |
 
 **Coverage:**
 
-- v1 requirements: 16 total (14 original + MODE-04/05 post-v1.0 UX polish)
-- Mapped to phases: 16 ✓
+- v1 requirements: 18 total (14 original + MODE-04/05 post-v1.0 UX polish + MODE-06/ANCH-03 post-v1.0 seamless-annotate overhaul)
+- Mapped to phases: 18 ✓
 - Unmapped: 0 ✓
 
 ---

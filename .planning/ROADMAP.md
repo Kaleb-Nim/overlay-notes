@@ -18,6 +18,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey) (completed 2026-06-28)
 - [x] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop (completed 2026-06-28)
 - [x] **Phase 5: Smart Passthrough & Shortcut Discoverability** - In annotate mode, auto-pass clicks through to the page when nothing is being drawn or edited (tool+selection based), and surface the annotate↔browse keyboard shortcut on the toolbar control (post-v1.0 UX polish) (completed 2026-06-29)
+- [ ] **Phase 6: Seamless Always-On Annotate** - Collapse annotate/browse into a single always-on click-through annotate mode and lock the canvas to page scroll so notes never drift from the content they annotate (post-v1.0 UX overhaul)
 
 ## Phase Details
 
@@ -168,10 +169,31 @@ Plans:
 
 **UI hint**: yes
 
+### Phase 6: Seamless Always-On Annotate
+
+**Goal**: The overlay has exactly one interaction mode — always-on click-through annotate — so the user can draw, click away, use and scroll the page, and draw again with zero mode toggling, and drawings never move independently of the page because the Excalidraw canvas can no longer pan or zoom on its own.
+**Depends on**: Phase 5 (smart-passthrough engine + toolbar), Phase 3 (scroll-sync bridge + mode plumbing)
+**Requirements**: MODE-06, ANCH-03
+**Success Criteria** (what must be TRUE):
+
+  1. With the overlay on, scrolling (mouse wheel, trackpad, keyboard, scrollbar drag) always scrolls the host page and never pans the Excalidraw canvas — in every overlay state (idle, drawing tool active, element selected, text editing) — so a sketch placed beside a paragraph is still beside that paragraph after any scrolling.
+  2. Excalidraw's own viewport controls are fully disabled: no wheel/trackpad canvas pan, no space-drag or hand-tool pan, no pinch/Ctrl+wheel canvas zoom — the scene offset is driven exclusively by the content-script scroll sync and canvas zoom stays locked.
+  3. The annotate/browse mode toggle no longer exists (toolbar, popup, keyboard shortcut): the overlay is always in click-through annotate — the page stays fully usable (click links, select text, scroll) whenever the user is not actively drawing or editing, and the overlay captures input automatically exactly while a drawing tool is active or an element is selected/being edited.
+  4. The seamless loop is dead-end free: draw → click away or Escape → use the page → scroll → draw again works repeatedly, and existing drawings can always be re-grabbed for editing via a discoverable affordance — closing the three deferred Phase-5 gaps (idle-passthrough settles to pointerEvents 'none' (SC1), capture engages from idle on tool/selection (SC2), re-grab from idle never lands in an uneditable state (SC3)).
+  5. Badge, popup, persistence, and overlay on/off keep working under the single-mode model (the popup's mode indicator is updated or removed; save/restore and clear-page are unaffected).
+
+**Plans**: TBD
+
+Plans:
+
+- [ ] TBD (planned by /gsd-plan-phase 6)
+
+**UI hint**: yes
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -180,3 +202,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
 | 5. Smart Passthrough & Shortcut Discoverability | 2/2 | Complete   | 2026-06-29 |
+| 6. Seamless Always-On Annotate | 0/? | Not started | - |
