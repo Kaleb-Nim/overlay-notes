@@ -14,6 +14,9 @@
 
 import { createRoot } from 'react-dom/client';
 import '@excalidraw/excalidraw/index.css';
+// Overlay UI-chrome overrides (translucent islands + toolbar-bottom rules).
+// MUST come after the Excalidraw stylesheet so the overrides win the cascade.
+import './overlay-ui.css';
 import { OverlayApp } from '@/components/OverlayApp';
 
 const rootEl = document.getElementById('root');

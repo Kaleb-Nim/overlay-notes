@@ -1,0 +1,85 @@
+/**
+ * Overlay-iframe UI-chrome overrides for @excalidraw/excalidraw 0.18.1.
+ *
+ * Imported in entrypoints/overlay/main.tsx AFTER `@excalidraw/excalidraw/index.css`
+ * so these rules win the cascade at equal-or-greater specificity. This stylesheet
+ * lives inside the overlay iframe's OWN document (the iframe isolation model), so
+ * nothing here can leak into or be broken by the host page.
+ *
+ * Two concerns:
+ *  1. TRANSLUCENCY — every Excalidraw island (top toolbar, left style panel,
+ *     dropdown menus, zoom/undo footer) consumes `var(--island-bg-color)`
+ *     (verified in dist/prod/index.css; defaults #ffffff light / #232329 dark).
+ *     Overriding that ONE variable with an rgba() makes ALL chrome translucent
+ *     while icons/labels stay fully opaque. Deliberately NOT `opacity` (fades
+ *     content, wrecks contrast) and NOT `backdrop-filter` (the iframe's backdrop
+ *     root is its own transparent document — it cannot sample the host page
+ *     behind the iframe, so blur silently does nothing).
+ *  2. TOOLBAR-BOTTOM — rules keyed on `html.toolbar-bottom` (the class
+ *     components/OverlayApp.tsx applies from the persisted `toolbarPosition`
+ *     setting) that move the top UI row to the bottom of the viewport and
+ *     re-anchor its popups (style panel, hamburger dropdown) to open UPWARD.
+ */
+
+/* 1 ─ Translucent island chrome (alpha 0.72; nudge within 0.72-0.85 if icons
+   wash out over busy pages — never add filters). */
+.excalidraw {
+  --island-bg-color: rgba(255, 255, 255, 0.72);
+}
+
+.excalidraw.theme--dark {
+  --island-bg-color: rgba(35, 35, 41, 0.72);
+}
+
+/* 2 ─ Toolbar at the bottom of the viewport.
+   `.FixedSideContainer_side_top` is absolute with all four insets =
+   --editor-container-padding (i.e. FULL height — verified in the 0.18.1
+   bundle), so flexing it column + flex-end drops its single child (the
+   `.App-menu_top` grid row) to the bottom edge without touching the grid. */
+html.toolbar-bottom .excalidraw .FixedSideContainer_side_top {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* The toolbar row itself:
+   - `width: 100%` preserves the 1fr/2fr/1fr grid across the viewport.
+   - `margin-bottom` lifts the row clear of the bottom-left zoom/undo footer
+     (`.footer-center` / `.zoom-actions`, ~2.25rem buttons + wrapper padding) —
+     the plan's "offset the toolbar row, never move the footer" rule.
+   - `position: relative` makes THIS row the containing block for the
+     absolutely-positioned `.App-menu__left` style panel (whose nearest
+     positioned ancestor is otherwise the FULL-height FixedSideContainer,
+     which would anchor `bottom: calc(100% + …)` off-screen above the
+     viewport). Purely a containing-block change: relative positioning with
+     no offsets does not move the row. */
+html.toolbar-bottom .excalidraw .App-menu_top {
+  width: 100%;
+  position: relative;
+  margin-bottom: 3.25rem;
+}
+
+/* The left style panel normally hangs DOWNWARD from its static position below
+   the toolbar row; in bottom mode re-anchor it to open UPWARD, floating
+   0.75rem above the row (containing block = the now-relative .App-menu_top).
+   `top: auto` cancels the static-position top; horizontal placement keeps its
+   static (left-column) inline position because no left/right is set.
+   `max-height` guard (plan: ~60vh) needs !important to beat Excalidraw's
+   inline `style={{ maxHeight: height-166 }}`; the existing `overflow-y: auto`
+   scrolls anything taller. */
+html.toolbar-bottom .excalidraw .App-menu__left {
+  top: auto;
+  bottom: calc(100% + 0.75rem);
+  max-height: 60vh !important;
+}
+
+/* The hamburger dropdown (`.dropdown-menu`) opens DOWNWARD (`top: 100%` of its
+   local trigger wrapper) — in bottom mode that would clip below the viewport /
+   collide with the footer, so open it UPWARD instead (mirrors Excalidraw's own
+   mobile bottom-bar variant, which uses bottom: 100%). */
+html.toolbar-bottom .excalidraw .dropdown-menu {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 0.5rem;
+}

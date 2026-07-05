@@ -16,10 +16,15 @@ export default defineConfig({
     // toggle path. popup.html is NOT injected into pages, so it is deliberately
     // absent from web_accessible_resources below.
     action: {},
-    // Least-privilege (V4 / T-01-02): only activeTab. The content script's
-    // matches: ['<all_urls>'] covers injection; messaging the active tab needs
-    // no broad host permission, no `tabs`/`scripting`.
-    permissions: ['activeTab'],
+    // Least-privilege (V4 / T-01-02): activeTab for messaging the active tab
+    // (the content script's matches: ['<all_urls>'] covers injection; no broad
+    // host permission, no `tabs`/`scripting`). `storage` (quick 260705-sna) is
+    // required for the persisted `toolbarPosition` setting: chrome.storage.local
+    // is the CLAUDE.md-mandated store for tiny settings flags, and without the
+    // permission `chrome.storage` is undefined in the extension-page iframes
+    // (overlay.html / toolbar.html crash at mount). Note data stays in
+    // IndexedDB/Dexie — storage.local holds ONLY small config.
+    permissions: ['activeTab', 'storage'],
     commands: {
       'toggle-overlay': {
         suggested_key: {

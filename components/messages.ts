@@ -393,6 +393,113 @@ export function isElementBounds(msg: unknown): msg is ElementBoundsMessage {
 }
 
 /**
+ * Upper bound on the number of UI-chrome rects accepted in a single UI_RECTS
+ * message. Mirrors ELEMENT_BOUNDS_MAX (the V5/DoS control, T-Q-01/T-Q-02): a
+ * hostile host page sharing the content script's JS world could forge a UI_RECTS
+ * with a huge `rects` array to flood the content-side hover hit-test cache;
+ * `isUiRects` rejects any payload longer than this cap before the content script
+ * ever caches it. 12 comfortably covers the real chrome surface (toolbar island,
+ * style panel, hamburger button, undo/redo, zoom, footer, open dropdown/dialog).
+ */
+export const UI_RECTS_MAX = 12;
+
+/**
+ * Quick 260705-sna — UI_RECTS. Direction: overlay iframe -> content-script. The
+ * overlay iframe is the only context that can measure Excalidraw's UI chrome
+ * (toolbar island, left style panel, dropdown button, undo/redo, zoom, footer),
+ * so it getBoundingClientRect()s each visible chrome element and pushes the
+ * VIEWPORT/CLIENT-coordinate rects here; the content script caches them for the
+ * host-side pointermove hover hit-test that flips the overlay iframe to
+ * `pointerEvents:'auto'` while the pointer is over chrome — the fix for
+ * "toolbar visible but unclickable while click-through". Because the overlay
+ * iframe is a full-viewport `fixed inset:0` element, its client coords map 1:1
+ * onto host client coords — no scroll conversion (unlike document-space
+ * ELEMENT_BOUNDS).
+ *
+ * `isUiRects` is PAYLOAD-validating AND length-capped (mirrors isElementBounds
+ * verbatim in style): it checks `type`, `Array.isArray(rects)`,
+ * `rects.length <= UI_RECTS_MAX` (the T-Q-01/T-Q-02 DoS control), and per-item
+ * numeric `x/y/w/h`. Applied AFTER the content-side `event.source ===
+ * currentIframe.contentWindow` source check (WR-01/WR-02). Worst valid-shaped
+ * forgery: a compromised overlay iframe widens its OWN iframe's clickable region
+ * on this page — view-state only, no cross-page access (accepted posture).
+ */
+export const UI_RECTS = 'UI_RECTS' as const;
+
+export interface UiRectsMessage {
+  type: typeof UI_RECTS;
+  rects: Array<{ x: number; y: number; w: number; h: number }>;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * UI_RECTS, whose `rects` is an array no longer than UI_RECTS_MAX, and each of
+ * whose items has numeric `x/y/w/h`. The length cap is the V5/DoS control
+ * (T-Q-01/T-Q-02); the per-item checks are the V5 input-validation control for
+ * the hover hit-test cache crossing the overlay-iframe -> content-script boundary.
+ */
+export function isUiRects(msg: unknown): msg is UiRectsMessage {
+  if (
+    typeof msg !== 'object' ||
+    msg === null ||
+    (msg as { type?: unknown }).type !== UI_RECTS
+  ) {
+    return false;
+  }
+  const rects = (msg as { rects?: unknown }).rects;
+  if (!Array.isArray(rects) || rects.length > UI_RECTS_MAX) {
+    return false;
+  }
+  return rects.every(
+    (r) =>
+      typeof r === 'object' &&
+      r !== null &&
+      typeof (r as { x?: unknown }).x === 'number' &&
+      typeof (r as { y?: unknown }).y === 'number' &&
+      typeof (r as { w?: unknown }).w === 'number' &&
+      typeof (r as { h?: unknown }).h === 'number',
+  );
+}
+
+/**
+ * Quick 260705-sna — UI_HOVER. Direction: overlay iframe -> content-script. The
+ * EXIT half of the hover hit-test: once the content script flips the overlay
+ * iframe to `pointerEvents:'auto'` (pointer entered a cached UI_RECTS rect), the
+ * HOST stops receiving pointermove — only the iframe can now see where the
+ * pointer is. The overlay's capture-phase pointermove computes whether the
+ * pointer is over UI chrome (`target.closest(...)` on the chrome selector list)
+ * and posts the flip here, change-gated on the boolean (one post per real
+ * transition, mirroring lastWantsCaptureRef); `overUI:false` is what lets the
+ * content script drop `hoverUI` and return the iframe to click-through.
+ *
+ * `isUiHover` is PAYLOAD-validating (checks `typeof overUI === 'boolean'`,
+ * mirroring isCaptureIntent's boolean check): the V5 input-validation control
+ * applied AFTER the content-side `event.source === currentIframe.contentWindow`
+ * source check (WR-01/WR-02). Same accepted T-Q-01 posture as UI_RECTS.
+ */
+export const UI_HOVER = 'UI_HOVER' as const;
+
+export interface UiHoverMessage {
+  type: typeof UI_HOVER;
+  overUI: boolean;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * UI_HOVER AND whose `overUI` is a boolean. The boolean-payload check is the V5
+ * input-validation control for the hover flip crossing the overlay-iframe ->
+ * content-script boundary.
+ */
+export function isUiHover(msg: unknown): msg is UiHoverMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === UI_HOVER &&
+    typeof (msg as { overUI?: unknown }).overUI === 'boolean'
+  );
+}
+
+/**
  * Phase 6 (fix-cycle 2) — TOOL_HOTKEY. Direction: content-script -> overlay iframe.
  * Fixes the UAT-reported "idle hotkeys dead" bug: while the overlay is click-through
  * (`pointerEvents:'none'`) keyboard focus lives on the HOST page, so Excalidraw's own

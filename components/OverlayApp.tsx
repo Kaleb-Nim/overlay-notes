@@ -21,6 +21,9 @@ import {
   NOTES_CHANGED,
   OVERLAY_READY,
   RELEASE_GRAB,
+  UI_HOVER,
+  UI_RECTS,
+  UI_RECTS_MAX,
   WHEEL_FORWARD,
 } from '@/components/messages';
 
@@ -61,6 +64,36 @@ const FORWARDABLE_TOOLS: ReadonlySet<string> = new Set([
 // long enough to coalesce a burst of strokes into one IndexedDB write yet short
 // enough that closing the tab rarely loses the last stroke. Tunable.
 const AUTOSAVE_DEBOUNCE_MS = 600;
+
+// Quick 260705-sna — the UI-chrome elements measured for UI_RECTS (all verified
+// present in the 0.18.1 bundle CSS). These are the MEASURE selectors (scoped to
+// `.excalidraw` so nothing outside the component is ever measured); the content
+// script hit-tests host pointermoves against their client rects to flip the
+// overlay iframe interactive while the pointer is over chrome.
+const UI_RECTS_SELECTOR = [
+  '.excalidraw .Island',
+  '.excalidraw .App-toolbar-container',
+  '.excalidraw .dropdown-menu-button',
+  '.excalidraw .undo-redo-buttons',
+  '.excalidraw .zoom-actions',
+  '.excalidraw .footer-center',
+].join(', ');
+
+// The HOVER selector for the iframe-side leave-detection (`target.closest`):
+// slightly broader than the measure list — it adds open popups (.dropdown-menu,
+// .Modal, .Dialog) so the pointer inside an open menu/dialog is still "over UI"
+// even though the popup itself was not in the last measured rect set.
+const UI_HOVER_SELECTOR = [
+  '.Island',
+  '.App-toolbar-container',
+  '.dropdown-menu-button',
+  '.dropdown-menu',
+  '.undo-redo-buttons',
+  '.zoom-actions',
+  '.footer-center',
+  '.Modal',
+  '.Dialog',
+].join(', ');
 
 /**
  * Phase 5 (MODE-04) — derive the smart-passthrough capture intent from Excalidraw's
@@ -271,6 +304,61 @@ export function OverlayApp() {
   const pointerDownRef = useRef(false);
   const reassertPendingRef = useRef(false);
 
+  // Quick 260705-sna — UI_RECTS producer state. `lastUiRectsRef` is the change
+  // gate (the JSON of the last posted rounded rect array — skip the post when
+  // rects are unchanged); `uiRectsPendingRef` is the single-frame guard
+  // (mirroring `reassertPendingRef`) so a busy onChange stream schedules at most
+  // ONE rAF-deferred measure per frame; `lastOverUIRef` is the UI_HOVER change
+  // gate (post only when the over-chrome boolean flips, mirroring
+  // `lastWantsCaptureRef`).
+  const lastUiRectsRef = useRef('');
+  const uiRectsPendingRef = useRef(false);
+  const lastOverUIRef = useRef(false);
+
+  // Quick 260705-sna — measure the visible Excalidraw UI chrome and post the
+  // client rects to the content script (UI_RECTS). Because the overlay iframe is
+  // a full-viewport `fixed inset:0` element, these client rects map 1:1 onto
+  // HOST client coords — post them raw, no scroll math. Dedupe: skip any element
+  // whose ancestor already produced a rect (nested Islands inside the measured
+  // containers), skip zero-area rects, cap at UI_RECTS_MAX. Values are rounded
+  // so the change gate compares stably across sub-pixel layout jitter.
+  function postUiRects() {
+    const els = Array.from(document.querySelectorAll(UI_RECTS_SELECTOR));
+    const taken: Element[] = [];
+    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (const el of els) {
+      if (rects.length >= UI_RECTS_MAX) break;
+      // querySelectorAll returns document order (ancestors before descendants),
+      // so a containment check against already-measured elements dedupes nests.
+      if (taken.some((t) => t.contains(el))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      taken.push(el);
+      rects.push({
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+      });
+    }
+    const keyed = JSON.stringify(rects);
+    if (keyed === lastUiRectsRef.current) return; // unchanged — skip the post
+    lastUiRectsRef.current = keyed;
+    window.parent?.postMessage({ type: UI_RECTS, rects }, '*');
+  }
+
+  // rAF-deferred single-frame scheduler for postUiRects (the reassertPendingRef
+  // pattern): tool changes / panel open-close / menu opens all flow through
+  // onChange, and the rAF lands post-paint so the measured rects are fresh.
+  function scheduleUiRects() {
+    if (uiRectsPendingRef.current) return;
+    uiRectsPendingRef.current = true;
+    requestAnimationFrame(() => {
+      uiRectsPendingRef.current = false;
+      postUiRects();
+    });
+  }
+
   // Write the current pending scene for `key` to IndexedDB now, clearing the
   // debounce. No-op when there is no key or no pending scene.
   function writePendingSave(key: string | null) {
@@ -337,6 +425,14 @@ export function OverlayApp() {
       lastWantsCaptureRef.current = wantsCapture;
       window.parent?.postMessage({ type: CAPTURE_INTENT, wantsCapture }, '*');
     }
+
+    // Quick 260705-sna — re-measure the UI chrome rects (rAF-deferred, one
+    // measure per frame max). Tool changes, style-panel open/close and menu
+    // opens all flow through onChange; the deferred measure lands post-paint so
+    // the rects are fresh, and postUiRects' own change gate collapses no-op
+    // frames to zero posts. READ-ONLY (like the intent post above), so it also
+    // runs during a re-key restore.
+    scheduleUiRects();
 
     // Phase 6 (ANCH-03 / D1 Layer 2) — scroll/zoom reassert guard. This is the
     // catch-all BACKSTOP for every pan/zoom surface the capture-phase wheel lock
@@ -824,6 +920,27 @@ export function OverlayApp() {
     const onKeyUp = () => {
       reassertCaptureIntent();
     };
+    // Quick 260705-sna — UI_HOVER leave-detection. Once the content script flips
+    // the iframe interactive because the pointer entered a chrome rect, the HOST
+    // stops seeing pointermove — only THIS iframe can detect the pointer leaving
+    // the chrome. Over the transparent canvas the event target is the
+    // `.excalidraw__canvas` element (matches none of the chrome selectors), so
+    // `closest` cleanly yields overUI=false there. Change-gated on
+    // `lastOverUIRef` (one post per real flip, the lastWantsCaptureRef pattern).
+    const onUiPointerMove = (e: PointerEvent) => {
+      const overUI =
+        e.target instanceof Element &&
+        e.target.closest(UI_HOVER_SELECTOR) !== null;
+      if (overUI !== lastOverUIRef.current) {
+        lastOverUIRef.current = overUI;
+        window.parent?.postMessage({ type: UI_HOVER, overUI }, '*');
+      }
+    };
+    // Quick 260705-sna — viewport resize moves every chrome rect; re-measure
+    // (rAF-deferred, change-gated inside postUiRects).
+    const onUiResize = () => {
+      scheduleUiRects();
+    };
     window.addEventListener('wheel', onWheelCapture, {
       capture: true,
       passive: false,
@@ -832,6 +949,43 @@ export function OverlayApp() {
     window.addEventListener('pointerup', onPointerUp, true);
     window.addEventListener('pointercancel', onPointerUp, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('pointermove', onUiPointerMove, true);
+    window.addEventListener('resize', onUiResize);
+
+    // Quick 260705-sna — first measure once the initial Excalidraw paint is on
+    // screen (rAF from the mount effect; scheduleUiRects' guard coalesces this
+    // with any onChange-driven measure landing the same frame).
+    scheduleUiRects();
+
+    // Quick 260705-sna — persisted toolbar position. overlay.html is a
+    // chrome-extension:// extension page, so `browser.storage.local` is
+    // DIRECTLY available (no postMessage channel). Apply the `toolbar-bottom`
+    // class on the iframe's own <html> (the hook the Task-1 CSS rules key on),
+    // then re-measure the UI rects: a class flip repositions the whole toolbar
+    // row but fires NO Excalidraw onChange, so the scheduleUiRects here is the
+    // ONLY re-measure trigger for the move (the hover hit-test must follow the
+    // repositioned chrome). Same on every subsequent storage.onChanged flip
+    // (written by the toolbar pill's move button, possibly in another tab).
+    function applyToolbarPosition(pos: unknown) {
+      document.documentElement.classList.toggle(
+        'toolbar-bottom',
+        pos === 'bottom',
+      );
+      scheduleUiRects();
+    }
+    void browser.storage.local.get('toolbarPosition').then((res) => {
+      applyToolbarPosition(res.toolbarPosition);
+    });
+    // Derive the listener type from the API itself (no fragile manual types).
+    const onToolbarPositionChanged: Parameters<
+      typeof browser.storage.onChanged.addListener
+    >[0] = (changes, area) => {
+      if (area !== 'local') return;
+      const change = changes.toolbarPosition;
+      if (!change) return;
+      applyToolbarPosition(change.newValue);
+    };
+    browser.storage.onChanged.addListener(onToolbarPositionChanged);
 
     // Handshake: tell the content script we are now listening so it (re)sends the
     // page key. The content script's single onMount URL_PUSH races this React
@@ -854,6 +1008,12 @@ export function OverlayApp() {
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', onPointerUp, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      // Quick 260705-sna — remove the UI-hover leave-detection + resize
+      // re-measure listeners (matching capture flags) and the toolbar-position
+      // storage subscription.
+      window.removeEventListener('pointermove', onUiPointerMove, true);
+      window.removeEventListener('resize', onUiResize);
+      browser.storage.onChanged.removeListener(onToolbarPositionChanged);
       // Flush any pending save on unmount so the last strokes survive the
       // overlay being torn down.
       writePendingSave(currentKeyRef.current);
