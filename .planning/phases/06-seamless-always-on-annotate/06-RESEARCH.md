@@ -502,11 +502,11 @@ Not Playwright-addressable (project memory — human-verify rows, not harness bu
 | A6 | Alt+Shift+E as grab/release doesn't collide on target sites (carried from Phase 3 validation of the same combo) | Pattern 2 | LOW — already shipped and validated for the toggle role |
 | A7 | `window.scrollBy` with accumulated wheel deltas feels equivalent to native wheel scrolling (no smooth-scroll interference on pages with `scroll-behavior: smooth`) | Pattern 3 | LOW-MEDIUM — if a site's CSS smooth-scroll makes forwarded deltas rubbery, pass `{behavior:'instant'}` via `scrollBy(options)` `[ASSUMED]` |
 
-## Open Questions
+## Open Questions (all RESOLVED in plans — plan-checker verified 2026-07-05)
 
-1. **Which flap mechanism fires live?** Known: both candidates exist in the code. Unclear: which one the harness actually tripped. Recommendation: the Wave-0 instrumented run settles it empirically; the plan should not gate the redesign on the answer (the redesign fixes both), only the regression-test wording.
-2. **Escape-release scope:** should Escape while capturing-with-armed-tool ALSO release (tool → selection), or only cancel Excalidraw's in-canvas state first (current text/selection cancel) and release on a second press? D3 lists Escape as a disengage path for armed tools; recommendation: Escape releases only from the *idle-latched* state (via `RELEASE_GRAB`) and otherwise lets Excalidraw consume it — the pill/empty-click remain the armed-tool exits. Planner may tighten in UAT wording.
-3. **PageUp/PageDown forwarding while capturing** (D1's "keyboard scroll keys" phrasing): not required for the lock (Excalidraw doesn't pan on them); forwarding them to host scroll is an optional polish task. Recommendation: skip in v1 of this phase unless UAT flags it.
+1. **Which flap mechanism fires live?** — **RESOLVED:** Plan 06-01 Task 1 settles it empirically via the non-blocking Wave-0 instrumented run; the redesign proceeds regardless (it fixes both candidate mechanisms).
+2. **Escape-release scope** — **RESOLVED:** per recommendation, Plan 06-03 Task 2 posts `RELEASE_GRAB` on Escape only from the *idle-latched* state and otherwise lets Excalidraw consume it; the pill/empty-click remain the armed-tool exits.
+3. **PageUp/PageDown forwarding while capturing** — **RESOLVED:** skipped in this phase per recommendation (not required for the lock — Excalidraw doesn't pan on them); revisit only if UAT flags it.
 
 ## Environment Availability
 
