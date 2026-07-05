@@ -2,18 +2,23 @@ import { type ComponentProps, useEffect, useRef } from 'react';
 import {
   CaptureUpdateAction,
   Excalidraw,
+  getCommonBounds,
   hashElementsVersion,
 } from '@excalidraw/excalidraw';
 import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
 import {
   CAPTURE_INTENT,
+  ELEMENT_BOUNDS,
+  GRAB_TOGGLE,
   isClearPage,
+  isForceIdle,
   isScrollSync,
+  isSelectElement,
   isUrlPush,
   NOTES_CHANGED,
   OVERLAY_READY,
-  REQUEST_MODE_TOGGLE,
+  RELEASE_GRAB,
   WHEEL_FORWARD,
 } from '@/components/messages';
 
@@ -74,6 +79,36 @@ function deriveWantsCapture(appState: ChangeAppState): boolean {
 }
 
 /**
+ * Phase 6 (D3 / MODE-06) — ELEMENT_BOUNDS producer. The overlay iframe is the only
+ * context that can see Excalidraw's live elements, so it computes each non-deleted
+ * element's rotation-aware document-space AABB and pushes the array to the content
+ * script, which caches it for the capture-phase double-click hit-test (SELECT_ELEMENT)
+ * that lets any existing drawing be re-grabbed with no dead-end.
+ *
+ * Coordinates are RAW element (= document) coordinates — NOT scroll-relative (Pitfall
+ * 7). The viewport lock (Plan 03 Task 1) pins the scene origin to the document origin,
+ * so element x/y already ARE document coordinates; applying the scroll offset here
+ * would make the cache stale the instant the page scrolls. The cache is thus
+ * scroll-invariant and only invalidates on a real scene change.
+ *
+ * `getCommonBounds([el])` is the verified rotation-aware AABB source (0.18.1) — never
+ * hand-roll the x/y/w/h/angle trig. `'*'` targetOrigin per WR-01. Typed against
+ * `getCommonBounds`'s own input type so no fragile internal element type-path is
+ * imported (mirrors the Parameters<>/ReturnType<> approach used elsewhere here).
+ */
+function postElementBounds(
+  elements: Parameters<typeof getCommonBounds>[0],
+): void {
+  const bounds = elements
+    .filter((el) => !el.isDeleted)
+    .map((el) => {
+      const [minX, minY, maxX, maxY] = getCommonBounds([el]);
+      return { id: el.id, x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    });
+  window.parent?.postMessage({ type: ELEMENT_BOUNDS, bounds }, '*');
+}
+
+/**
  * Thin wrapper around the full default Excalidraw canvas, rendered into the
  * overlay iframe (see entrypoints/overlay/main.tsx).
  *
@@ -112,17 +147,25 @@ function deriveWantsCapture(appState: ChangeAppState): boolean {
  *   and re-primed after every restore/re-key (Pitfall 6) and is NEVER persisted.
  *
  * Phase-3 gap-closure (CR-01): the in-iframe display-only mode badge is REMOVED —
- * the always-interactive toolbar iframe (toolbar.html) now owns mode display + the
- * toggle control. Because a keydown inside a focused Excalidraw canvas never crosses
- * the frame boundary to the host document, the content script's host-capture hotkey
- * can't fire once the canvas has focus; so this file registers a CAPTURE-PHASE
- * keydown forwarder that, on the exact Alt+Shift+E combo, posts REQUEST_MODE_TOGGLE
- * to `window.parent` (the content script handles it in 03-05 by flipping mode). That
+ * the always-interactive toolbar iframe (toolbar.html) now owns capture-state display
+ * + the grab/release control. Because a keydown inside a focused Excalidraw canvas
+ * never crosses the frame boundary to the host document, the content script's
+ * host-capture hotkey can't fire once the canvas has focus; so this file registers a
+ * CAPTURE-PHASE keydown forwarder that, on the exact Alt+Shift+E combo, posts
+ * GRAB_TOGGLE to `window.parent` (the content script enacts the grab/release). That
  * is the CR-01 send side — it restores the hotkey after the canvas has focus.
  *
- * Still NOT here: the `pointerEvents` browse-mode flip itself lives in the content
- * script (it owns the iframe element); this file only translates the scene on
- * SCROLL_SYNC and forwards the toggle hotkey to the parent.
+ * Phase-6 (ANCH-03 / MODE-06): this file now also owns the Excalidraw VIEWPORT LOCK
+ * (capture-phase wheel interception + the onChange scroll/zoom reassert guard + wheel
+ * forwarding), the ELEMENT_BOUNDS producer for the content-side double-click
+ * hit-test, and the SELECT_ELEMENT / FORCE_IDLE enactors that drive capture through
+ * Excalidraw's own state (derived signal stays the single source of truth). The
+ * Escape-when-idle key posts RELEASE_GRAB (without preventDefault), and the derived
+ * CAPTURE_INTENT is re-asserted at interaction boundaries so a lost post self-heals.
+ *
+ * Still NOT here: the `pointerEvents` capture flip itself lives in the content script
+ * (it owns the iframe element); this file only DERIVES/REQUESTS intent, translates
+ * the scene on SCROLL_SYNC, and forwards wheel/hotkey/bounds to the parent.
  */
 export function OverlayApp() {
   // The Excalidraw imperative handle, captured via the `excalidrawAPI` prop and
@@ -330,6 +373,11 @@ export function OverlayApp() {
     if (hash === lastHashRef.current) return; // pointer move / no structural change
     lastHashRef.current = hash;
 
+    // Phase 6 (D3) — piggyback the ELEMENT_BOUNDS producer on the SAME hash-change
+    // gate as autosave: bounds only change when the scene structurally changes, so
+    // this is the exact right (and cheap) cadence. One post per real scene edit.
+    postElementBounds(elements);
+
     pendingSceneRef.current = { elements, appState, files };
     clearTimeout(saveTimerRef.current);
     const keyAtArm = currentKeyRef.current;
@@ -404,6 +452,12 @@ export function OverlayApp() {
         },
         captureUpdate: CaptureUpdateAction.NEVER,
       });
+      // Phase 6 (D3) — re-publish bounds for the restored scene. The restore path
+      // repaints via updateScene (capture suppressed), and onChange returns early
+      // while `isRestoringRef` is set, so the hash-gated producer in onChange never
+      // fires for a restore. Push here so the content-side hit-test cache matches
+      // the newly-painted scene immediately after an SPA re-key.
+      postElementBounds(scene.elements);
     } finally {
       // Only the CURRENT (not superseded) re-key may reopen the save path: a
       // stale restore that returned early above left `isRestoringRef` owned by
@@ -457,6 +511,21 @@ export function OverlayApp() {
   // cross-page access and no data exfiltration, since the iframe only ever
   // reads/writes the record for the key it is handed.
   useEffect(() => {
+    // Phase 6 (Pitfall 1 anti-flap) — re-post the CURRENT derived capture intent
+    // UN-gated (bypassing the `lastWantsCaptureRef` change gate). onChange only
+    // posts CAPTURE_INTENT when the derived boolean FLIPS, so a single lost or
+    // reordered post would leave the content script's click-through state stuck
+    // forever (the Phase-5 flap mechanism 2). Re-asserting the current value at
+    // low-frequency interaction boundaries (inbound SELECT_ELEMENT/FORCE_IDLE,
+    // every pointerup/keyup, and after a re-key restore) bounds any desync to ONE
+    // user interaction instead of forever. '*' targetOrigin per WR-01.
+    function reassertCaptureIntent() {
+      window.parent?.postMessage(
+        { type: CAPTURE_INTENT, wantsCapture: lastWantsCaptureRef.current },
+        '*',
+      );
+    }
+
     function onMessage(event: MessageEvent) {
       // WR-02: only honor a message from the parent (host) frame that injected
       // this iframe, mirroring the content script's READY `event.source` guard.
@@ -486,6 +555,51 @@ export function OverlayApp() {
           appState: { scrollX: -event.data.x, scrollY: -event.data.y },
           captureUpdate: CaptureUpdateAction.NEVER,
         });
+        return;
+      }
+
+      // Phase 6 (D3) — SELECT_ELEMENT enactor. The content script's dblclick
+      // hit-test grabbed (grabLatch=true + applyCapture) and asks us to
+      // programmatically select the hit element by id so `deriveWantsCapture`
+      // re-derives `hasSelection` and self-confirms the capture (the one-shot latch
+      // is then spent by the resulting CAPTURE_INTENT{true}). Validate the id STILL
+      // exists in the live scene first: a stale bounds cache after a rapid delete
+      // could name a dead element — skip cleanly if absent (T-06-08). Programmatic
+      // selection via updateScene(appState.selectedElementIds) is the supported
+      // 0.18.1 path (no dedicated selectElements API); capture suppressed so the
+      // selection never lands on the undo stack.
+      if (isSelectElement(event.data)) {
+        const id = event.data.id;
+        const exists = apiRef.current
+          ?.getSceneElements()
+          .some((el) => el.id === id);
+        if (exists) {
+          apiRef.current?.updateScene({
+            appState: { selectedElementIds: { [id]: true as const } },
+            captureUpdate: CaptureUpdateAction.NEVER,
+          });
+        }
+        // Anti-flap sync-point: re-assert the derived intent un-gated (the onChange
+        // from the selection will also post the flip; this heals any prior loss).
+        reassertCaptureIntent();
+        return;
+      }
+
+      // Phase 6 (Pitfall 5) — FORCE_IDLE enactor. When the user releases via the
+      // pill/hotkey WHILE a drawing tool is armed, the content script cannot simply
+      // set pointerEvents:'none' (capture is a DERIVED signal it must never
+      // override). Instead it asks us to change the INPUTS: reset the active tool to
+      // Selection and clear the selection, so `deriveWantsCapture` itself drops to
+      // false and the derived CAPTURE_INTENT re-posts {false}. Single source of
+      // truth stays derived. Capture suppressed on the selection clear.
+      if (isForceIdle(event.data)) {
+        apiRef.current?.setActiveTool({ type: 'selection' });
+        apiRef.current?.updateScene({
+          appState: { selectedElementIds: {} },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+        // Anti-flap sync-point (also a deterministic reassert — Pitfall 1).
+        reassertCaptureIntent();
         return;
       }
 
@@ -520,6 +634,10 @@ export function OverlayApp() {
           { type: NOTES_CHANGED, hasNotes: false },
           '*',
         );
+        // Phase 6 (D3) — the scene is now empty, so the content-side hit-test cache
+        // must be emptied too (a stale cache would let a dblclick re-grab a deleted
+        // element). Push an empty ELEMENT_BOUNDS array.
+        postElementBounds([]);
         return;
       }
 
@@ -543,19 +661,27 @@ export function OverlayApp() {
 
     // CR-01 FORWARDER (D-2): a keydown inside the focused Excalidraw canvas never
     // crosses the frame boundary to the HOST document, so the content script's
-    // host-capture Alt+Shift+E hotkey can't fire once the canvas has focus. To
-    // restore browse<->annotate toggling after drawing, forward the exact combo to
-    // the parent: on Alt+Shift+E ONLY, swallow the key (preventDefault +
-    // stopPropagation so Excalidraw never also sees it) and post REQUEST_MODE_TOGGLE
-    // to window.parent (targetOrigin '*', WR-01 — Chromium drops a pinned extension
-    // origin for this cross-process iframe). The content script enacts the flip
-    // (03-05 Task 1). Capture phase so we run BEFORE Excalidraw's component-scoped
-    // handlers; every other key passes through untouched.
+    // host-capture Alt+Shift+E hotkey can't fire once the canvas has focus. Forward
+    // the exact combo to the parent so grab/release keeps working after drawing.
+    //
+    // Phase 6 (D2/D3): the posted message is now GRAB_TOGGLE (single-mode model — a
+    // grab/release request the content script enacts on the one-shot grabLatch), not
+    // the old mode-toggle. Only Alt+Shift+E is swallowed (preventDefault +
+    // stopPropagation so Excalidraw never also sees it). The SAME capture-phase
+    // handler grows an Escape branch: when the current derived intent is idle, post
+    // RELEASE_GRAB — but WITHOUT preventDefault/stopPropagation (Pitfall 6), so
+    // Excalidraw still processes Escape for deselect / cancel / close-dialog. Every
+    // other key passes through untouched. '*' targetOrigin per WR-01.
     function onModeHotkey(e: KeyboardEvent) {
       if (e.altKey && e.shiftKey && e.code === 'KeyE') {
         e.preventDefault();
         e.stopPropagation();
-        window.parent?.postMessage({ type: REQUEST_MODE_TOGGLE }, '*');
+        window.parent?.postMessage({ type: GRAB_TOGGLE }, '*');
+        return;
+      }
+      // Escape-when-idle → explicit release request. NO preventDefault (Pitfall 6).
+      if (e.key === 'Escape' && !lastWantsCaptureRef.current) {
+        window.parent?.postMessage({ type: RELEASE_GRAB }, '*');
       }
     }
     window.addEventListener('keydown', onModeHotkey, true);
@@ -595,6 +721,15 @@ export function OverlayApp() {
     };
     const onPointerUp = () => {
       pointerDownRef.current = false;
+      // Phase 6 anti-flap (Pitfall 1) — pointerup is a low-frequency interaction
+      // boundary; re-assert the current derived intent un-gated so a lost/reordered
+      // CAPTURE_INTENT heals within one stroke.
+      reassertCaptureIntent();
+    };
+    // keyup is the other cheap boundary (covers keyboard-driven idle/engage such as
+    // Delete clearing the selection or a tool hotkey) — re-assert there too.
+    const onKeyUp = () => {
+      reassertCaptureIntent();
     };
     window.addEventListener('wheel', onWheelCapture, {
       capture: true,
@@ -603,6 +738,7 @@ export function OverlayApp() {
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('pointerup', onPointerUp, true);
     window.addEventListener('pointercancel', onPointerUp, true);
+    window.addEventListener('keyup', onKeyUp, true);
 
     // Handshake: tell the content script we are now listening so it (re)sends the
     // page key. The content script's single onMount URL_PUSH races this React
@@ -624,6 +760,7 @@ export function OverlayApp() {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', onPointerUp, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       // Flush any pending save on unmount so the last strokes survive the
       // overlay being torn down.
       writePendingSave(currentKeyRef.current);
