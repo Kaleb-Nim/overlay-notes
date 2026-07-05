@@ -479,6 +479,16 @@ export default defineContentScript({
           // overlay iframe can feed it via the source gate). Chromium wheel deltaMode
           // is 0 (pixels), so deltas are used raw — no conversion. The resulting host
           // scroll loops back through sendScroll -> SCROLL_SYNC so drawings track.
+          //
+          // The OPTIONS form with an explicit `behavior: 'instant'` is REQUIRED here,
+          // NOT the two-arg `window.scrollBy(x, y)`. The two-arg form inherits the
+          // host page's CSS `scroll-behavior` — and MDN, arXiv, and many article sites
+          // set `html { scroll-behavior: smooth }`. Under that CSS each per-frame
+          // scrollBy starts a fresh SMOOTH ANIMATION that the next frame's scrollBy
+          // interrupts before it finishes, so only a fraction of each frame's delta
+          // ever lands and the page crawls at a fraction of the real input speed (the
+          // UAT-reported "scroll becomes a lot slower than it actually is"). `'instant'`
+          // bypasses the CSS and applies the full accumulated delta every frame.
           wheelAccX += event.data.dx;
           wheelAccY += event.data.dy;
           if (!wheelRafId) {
@@ -488,7 +498,7 @@ export default defineContentScript({
               const y = wheelAccY;
               wheelAccX = 0;
               wheelAccY = 0;
-              window.scrollBy(x, y);
+              window.scrollBy({ left: x, top: y, behavior: 'instant' });
             });
           }
         } else if (
