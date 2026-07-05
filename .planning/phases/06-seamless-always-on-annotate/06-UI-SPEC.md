@@ -112,6 +112,7 @@ The visual contract here is mostly *state*, so this section is the executor's so
 - Drive the pill from a single boolean **capture-state signal** (capturing vs click-through) replacing the `mode` + `passthrough` pair. No `mode` enum reaches the toolbar.
 - Pill is always `pointerEvents:'auto'` and always mounted while the overlay is on (unchanged lifecycle). It never renders while the overlay is off.
 - Click behavior: **click-through state → grab** (engage capture / re-grab latch); **capturing state → release** (return to click-through). This is the D3 re-grab affordance and MUST exist so drawings are never visible-but-uneditable (closes UAT SC3).
+- The pill is NOT the only grab path (post-verification addition, locked in 06-CONTEXT.md D3): `Alt+Shift+E` mirrors grab/release, and **double-clicking an existing drawing while click-through auto-grabs + selects it** (no new visual chrome — the pill state flip is still the only visual feedback). The grab latch is one-shot: first empty-canvas click, Escape, or pill-release returns to click-through.
 
 ### Popup (`PopupApp.tsx`)
 - Two controls only (overlay toggle + clear-with-confirm); Mode row removed (see Copywriting default).
