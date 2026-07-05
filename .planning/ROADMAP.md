@@ -182,17 +182,17 @@ Plans:
   4. The seamless loop is dead-end free: draw → click away or Escape → use the page → scroll → draw again works repeatedly, and existing drawings can always be re-grabbed for editing via a discoverable affordance — closing the three deferred Phase-5 gaps (idle-passthrough settles to pointerEvents 'none' (SC1), capture engages from idle on tool/selection (SC2), re-grab from idle never lands in an uneditable state (SC3)).
   5. Badge, popup, persistence, and overlay on/off keep working under the single-mode model (the popup's mode indicator is updated or removed; save/restore and clear-page are unaffected).
 
-**Plans**: 5 plans
+**Plans**: 4/5 plans executed
 
 **Wave 1**
 
-- [ ] 06-01-PLAN.md — Wave-0 flap diagnostic (non-blocking) + single-mode message contract rewrite (messages.ts: CAPTURE_STATE/GRAB_TOGGLE renames, WHEEL_FORWARD/SELECT_ELEMENT/ELEMENT_BOUNDS/RELEASE_GRAB/FORCE_IDLE new triads, mode field deleted)
+- [x] 06-01-PLAN.md — Wave-0 flap diagnostic (non-blocking) + single-mode message contract rewrite (messages.ts: CAPTURE_STATE/GRAB_TOGGLE renames, WHEEL_FORWARD/SELECT_ELEMENT/ELEMENT_BOUNDS/RELEASE_GRAB/FORCE_IDLE new triads, mode field deleted)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 06-02-PLAN.md — content.ts: derived-capture machine (wantsCapture‖grabLatch, one-shot latch) + host-side wheel forwarding (scrollBy) + double-click-to-grab hit-test; mode/forceCapture matrix deleted (MODE-06/ANCH-03)
-- [ ] 06-03-PLAN.md — OverlayApp.tsx + overlay entrypoint: three-layer canvas viewport lock (capture-phase wheel intercept + onChange reassert + CSS-hide) + ELEMENT_BOUNDS producer + SELECT_ELEMENT/FORCE_IDLE enactors + Escape→RELEASE_GRAB + anti-flap reassert (ANCH-03/MODE-06)
-- [ ] 06-04-PLAN.md — Toolbar 2-state pill (browse-grey/eye retired) + popup Mode-row removal + SW mode-field removal (MODE-06)
+- [x] 06-02-PLAN.md — content.ts: derived-capture machine (wantsCapture‖grabLatch, one-shot latch) + host-side wheel forwarding (scrollBy) + double-click-to-grab hit-test; mode/forceCapture matrix deleted (MODE-06/ANCH-03)
+- [x] 06-03-PLAN.md — OverlayApp.tsx + overlay entrypoint: three-layer canvas viewport lock (capture-phase wheel intercept + onChange reassert + CSS-hide) + ELEMENT_BOUNDS producer + SELECT_ELEMENT/FORCE_IDLE enactors + Escape→RELEASE_GRAB + anti-flap reassert (ANCH-03/MODE-06)
+- [x] 06-04-PLAN.md — Toolbar 2-state pill (browse-grey/eye retired) + popup Mode-row removal + SW mode-field removal (MODE-06)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -212,4 +212,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
 | 5. Smart Passthrough & Shortcut Discoverability | 2/2 | Complete   | 2026-06-29 |
-| 6. Seamless Always-On Annotate | 0/5 | Not started | - |
+| 6. Seamless Always-On Annotate | 4/5 | In Progress|  |
