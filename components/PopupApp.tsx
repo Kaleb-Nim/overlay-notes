@@ -8,16 +8,14 @@ import {
 
 /**
  * PopupApp — the toolbar-icon popup: the per-page MANAGEMENT surface
- * (PERSIST-04 + Phase-4 criterion 3). Three controls:
+ * (PERSIST-04 + Phase-4 criterion 3). In the single-mode model (Phase 6 / D2)
+ * there is no annotate/browse mode, so the popup keeps exactly TWO controls
+ * (the Mode row is removed — the mode concept no longer exists and the popup
+ * cannot read live capture-state when the overlay is off):
  *   1. Overlay on/off toggle  — dispatches TOGGLE_OVERLAY_FROM_POPUP (OD-4, a
  *      DISTINCT message from the keyboard TOGGLE_OVERLAY so the SW can audit popup
  *      origin). The Ctrl/Cmd+Shift+Y command still toggles directly.
- *   2. Mode indicator (DISPLAY-ONLY, OD-5) — reads the SW's last-known per-tab
- *      `mode`. The in-page toolbar button + Alt+Shift+E are the ONLY mode SWITCHES;
- *      the popup must NOT add a mode control. When the overlay is OFF the in-page
- *      toolbar is unmounted, so this mirror is the only mode readout available — it
- *      is presented as last-known, not live/authoritative.
- *   3. Clear page notes (PERSIST-04) — an inline TWO-STEP confirm (NEVER
+ *   2. Clear page notes (PERSIST-04) — an inline TWO-STEP confirm (NEVER
  *      window.confirm), disabled when the page has no notes. Confirm dispatches
  *      CLEAR_PAGE; the SW runs the race-safe clear (iframe-owned when live, direct
  *      delete when off).
@@ -65,8 +63,6 @@ export function PopupApp() {
     return <div style={panelStyle}>Loading…</div>;
   }
 
-  const modeLabel = st.mode === 'browse' ? 'Browse (read-only)' : 'Annotate';
-
   return (
     <div style={panelStyle}>
       <div style={headerStyle}>Overlay Notes</div>
@@ -74,11 +70,6 @@ export function PopupApp() {
       <button type="button" style={buttonStyle} onClick={onToggle}>
         {st.overlayOn ? 'Turn overlay off' : 'Turn overlay on'}
       </button>
-
-      <div style={rowStyle}>
-        <span style={labelStyle}>Mode</span>
-        <span style={valueStyle}>{modeLabel}</span>
-      </div>
 
       {!confirming ? (
         <button
@@ -147,20 +138,6 @@ const dangerButtonStyle: CSSProperties = {
   color: '#9b1c1c',
   cursor: 'pointer',
   font: 'inherit',
-};
-
-const rowStyle: CSSProperties = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-};
-
-const labelStyle: CSSProperties = {
-  color: '#52606d',
-};
-
-const valueStyle: CSSProperties = {
-  fontWeight: 500,
 };
 
 const confirmBoxStyle: CSSProperties = {

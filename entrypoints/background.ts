@@ -40,7 +40,6 @@ export default defineBackground(() => {
     normalizedUrl: string;
     hasNotes: boolean;
     overlayOn: boolean;
-    mode: 'annotate' | 'browse';
   }
 
   // OD-3: in-memory per-tab Map (no chrome.storage, no `storage` permission).
@@ -81,7 +80,7 @@ export default defineBackground(() => {
   // `browser` polyfill replies (GET_TAB_STATE relies on it); the other branches
   // resolve to undefined, which their fire-and-forget senders ignore.
   browser.runtime.onMessage.addListener(async (msg, sender) => {
-    // CONTENT-ORIGIN: the per-tab URL/overlay/mode snapshot. `sender.tab?.id` is
+    // CONTENT-ORIGIN: the per-tab URL/overlay snapshot. `sender.tab?.id` is
     // set by Chromium for content senders and cannot be forged across tabs
     // (T-04-01). ALWAYS set OR clear the badge so it never sticks (Pitfall 5).
     if (isReportState(msg) && sender.tab?.id != null) {
@@ -90,7 +89,6 @@ export default defineBackground(() => {
       state.set(tabId, {
         normalizedUrl: msg.normalizedUrl,
         overlayOn: msg.overlayOn,
-        mode: msg.mode,
         hasNotes: has,
       });
       await browser.action.setBadgeText({ tabId, text: has ? '●' : '' });
@@ -122,7 +120,6 @@ export default defineBackground(() => {
           normalizedUrl: s.normalizedUrl,
           hasNotes: has,
           overlayOn: s.overlayOn,
-          mode: s.mode,
         } satisfies TabStateView;
       }
       // No URL known yet (cold SW, content not yet reported) — neutral default.
@@ -130,7 +127,6 @@ export default defineBackground(() => {
         normalizedUrl: null,
         hasNotes: false,
         overlayOn: false,
-        mode: 'annotate',
       } satisfies TabStateView;
     }
 
