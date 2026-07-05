@@ -372,24 +372,38 @@ export default defineContentScript({
       return el instanceof HTMLElement && el.isContentEditable;
     }
 
-    // Phase 6 (fix-cycle 2) — capture-phase tool-hotkey forwarder (the "idle hotkeys dead"
-    // fix). While the overlay is ON and click-through, keyboard focus is on the HOST page,
-    // so Excalidraw's own tool hotkeys never reach the iframe. Here we intercept a single-
-    // key tool hotkey on the host document and forward it to the overlay iframe as
-    // TOOL_HOTKEY, which arms the tool (capture then engages via the derived signal) and
-    // hands keyboard focus to the canvas so SUBSEQUENT keys are handled natively.
+    // Phase 6 (fix-cycle 2 / fix-cycle 4) — capture-phase tool-hotkey forwarder (the "idle
+    // hotkeys dead" + "hotkeys dead after clicking annotate" fix). This is a HOST-document
+    // capture-phase keydown listener, so it fires ONLY when the HOST document has keyboard
+    // focus. That single fact is the load-bearing invariant that makes forwarding always
+    // correct:
     //
-    // Gated to fire ONLY when: the overlay is mounted (`ui != null`) AND currently NOT
-    // capturing (`!capturing()` — while capturing the iframe already has pointer/keyboard
-    // focus and Excalidraw handles keys itself); no ctrl/meta/alt modifier is held (those
-    // are host/browser shortcuts, never bare tool hotkeys); and the target is not a host
+    //   FOCUS INVARIANT — a keydown is delivered to exactly one focused document. If the
+    //   overlay iframe has keyboard focus, its keydowns go to the iframe and the HOST
+    //   document never sees them, so this listener does NOT fire and Excalidraw handles the
+    //   key natively. Conversely, if this listener fires AT ALL, the overlay iframe does
+    //   NOT have keyboard focus — so forwarding the key to it is ALWAYS correct and can
+    //   never double-handle (the two paths are mutually exclusive by construction).
+    //
+    // fix-cycle 4 removed the previous `!capturing()` gate, which was the bug: after a pill
+    // GRAB the overlay is capturing (`grabLatch` → `pointerEvents:'auto'`) but keyboard focus
+    // is on the HOST document (the fix-cycle-3 pill blur, or a host-hotkey/dblclick grab, all
+    // leave focus off the canvas), and the overlay iframe has NOT been focused yet. The old
+    // gate skipped this exact state, so the key hit the host, was dropped by the forwarder,
+    // and never reached Excalidraw (iframe unfocused) — the reported dead zone. Forwarding
+    // regardless of capture is safe by the invariant above, and the TOOL_HOTKEY enactor then
+    // focuses the canvas so SUBSEQUENT keys are native. This uniformly covers every
+    // capture-engaging path that leaves host focus (pill grab, Alt+Shift+E host grab, dblclick
+    // re-grab), not just the idle case.
+    //
+    // Still gated on: the overlay is mounted (`ui != null`); no ctrl/meta/alt modifier is held
+    // (those are host/browser shortcuts, never bare tool hotkeys); and the target is not a host
     // editable field. On a real tool-hotkey match we preventDefault + stopPropagation so a
-    // host-page single-key shortcut can't ALSO fire (double-fire), then post TOOL_HOTKEY.
-    // We do NOT set grabLatch here: for a drawing tool the iframe's onChange re-derives
-    // `wantsCapture=true` and engages capture; for `selection`/`v` the overlay correctly
-    // stays click-through (arming Selection is idle).
+    // host-page single-key shortcut can't ALSO fire, then post TOOL_HOTKEY. We do NOT set
+    // grabLatch here: for a drawing tool the iframe's onChange re-derives `wantsCapture=true`
+    // and engages capture; for `selection`/`v` the overlay correctly stays click-through.
     function onToolHotkey(e: KeyboardEvent) {
-      if (!ui || capturing()) return;
+      if (!ui) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
       const tool = TOOL_HOTKEYS[e.key];
