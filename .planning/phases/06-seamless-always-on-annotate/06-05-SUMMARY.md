@@ -129,8 +129,24 @@ Task 2 is a `checkpoint:human-verify`. The three non-Playwright-addressable rows
 
 On approval, the folded todo `.planning/todos/pending/2026-07-05-smart-passthrough-ux-modifications.md` (its SC1/SC2/SC3 items closed by this phase) is deleted. The executor does not delete it or self-approve.
 
+## Fix Cycle (post-UAT — forwarded-scroll attenuation)
+
+A UAT gap surfaced during the step-3 (seamless-loop) human-verify: with a drawing tool armed,
+wheel-scrolling scrolled the page **far slower than the physical input** on `scroll-behavior:smooth`
+article sites. Root cause: the wheel-forward consumer used the two-arg `window.scrollBy(x, y)`, which
+inherits the host's CSS `scroll-behavior` — each per-frame scroll started a smooth animation the next
+frame interrupted, so only a fraction of each delta landed. Fixed by switching to the options form
+`window.scrollBy({ left, top, behavior: 'instant' })` (rAF accumulator + DoS bound unchanged).
+
+- **Reproduced headed** on a forced `scroll-behavior:smooth` page: 1440px dispatched → 400.5px landed
+  (fidelity **0.278**) before; 1440px (fidelity **1.0**) after.
+- **Regression guard:** new permanent `scroll-fidelity` scenario in `smart-passthrough-validate.cjs`
+  (>=90% of dispatched D must land). Full headed matrix is now **11/11 PASS**.
+- **Commits:** `7027379` (fix, `entrypoints/content.ts`) · `2cef494` (test, harness scenario).
+- The three `06-UAT.md` human-verify rows stay **PENDING** — the human re-verifies on the rebuild.
+
 ## Next Phase Readiness
-- The phase's automated acceptance gate is green (10/10 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
+- The phase's automated acceptance gate is green (11/11 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
 - Remaining before phase close: the three human-verify rows in `06-UAT.md` and (on approval) deletion of the folded todo.
 
 ## Self-Check: PASSED
