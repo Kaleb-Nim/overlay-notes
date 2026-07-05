@@ -27,11 +27,14 @@ Headed Playwright run against the freshly-built `.output/chrome-mv3` (Plans 02/0
 | midstroke-freeze | D1b — mid-stroke wheel is frozen; scrolls again after pointer up | PASS |
 | canvas-lock | ANCH-03 — Ctrl+wheel and keyboard zoom keep canvas zoom locked at 1 (ink bbox size unchanged) | PASS |
 | scroll-fidelity | 06-UAT gap — on a `scroll-behavior:smooth` page, forwarded wheel of total D moves the host `>=90%` of D (no attenuation) | PASS |
+| hotkey-from-idle | fix-cycle 2 Item 1 — overlay ON + idle: a tool hotkey on the HOST page engages capture; the same key into a host `<input>` is ignored (no capture; key typed) | PASS |
+| dblclick-text | fix-cycle 2 Item 2 — dblclick an empty non-interactive host area opens the Excalidraw text editor + committed text adds a scene element; a dblclick on a host link passes through (no grab; navigates) | PASS |
 
 Run: `bunx wxt prepare && bun run compile && bun run build` then
 `PLAYWRIGHT_PATH=$HOME/.claude/node_modules/playwright node .claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs "$(pwd)/.output/chrome-mv3" all`
 
 `bun run compile` exits 0 (whole-project typecheck green — the Plans 01–04 integration gate).
+Full headed matrix is **13/13 PASS** after fix-cycle 2 (the two new rows below).
 
 ---
 
@@ -60,6 +63,54 @@ Run: `bunx wxt prepare && bun run compile && bun run build` then
 
 > The three human-verify rows below remain **PENDING** — the human will re-verify the
 > seamless-loop step (and the other two rows) on the rebuilt extension.
+
+### Gap 2 (step 3, seamless-loop) — idle tool hotkeys were dead in click-through — **RESOLVED**
+
+- **Reported:** "When it's in click-through mode, when I toggle the hotkeys it doesn't toggle
+  through. Only when I switch to annotate mode and click out, then I can use the hotkeys to
+  toggle between my toolkit." I.e. the Excalidraw tool hotkeys (r/o/a/l/p/t/e/v/digits) did
+  nothing while the overlay was idle/click-through; they only worked once a grab put keyboard
+  focus inside the canvas.
+- **Root cause:** While idle the overlay iframe is `pointerEvents:'none'` and keyboard focus
+  lives on the **HOST** page, so Excalidraw's own tool hotkeys (bound inside the iframe, with
+  `handleKeyboardGlobally:false`) never received the keystrokes. They only fired after a grab
+  moved focus into the canvas.
+- **Fix:** A capture-phase keydown forwarder in `entrypoints/content.ts` — while the overlay is
+  ON and NOT capturing, no ctrl/meta/alt modifier is held, and the target is not an editable
+  host field — maps the verified 0.18.1 single-key tool hotkeys and posts a new `TOOL_HOTKEY`
+  message (preventDefault + stopPropagation on consumed keys so host single-key shortcuts don't
+  double-fire). `components/OverlayApp.tsx` calls `setActiveTool` (the onChange-derived
+  `wantsCapture` then engages capture) and focuses the `.excalidraw` container so **subsequent**
+  keys are handled natively. `image` (`9`) is deliberately not forwarded (it opens a file dialog
+  and has no letter key in Excalidraw either).
+- **Regression guard:** New permanent `hotkey-from-idle` scenario in
+  `smart-passthrough-validate.cjs` — idle tool hotkey on the host engages capture, and the same
+  key into a focused host `<input>` is ignored. Verified headed: `peAfterHotkey='auto'`,
+  input key ignored (`'none'`, key typed into the field).
+- **Fix commits:** `e470930` (message contract) · `17bf0bb` (implementation) · `6507d19` (scenario).
+
+### Addition (user-requested, in-phase) — double-click empty area creates text
+
+> Recorded as an in-phase **addition** (not a silent change): during step-3 human-verify the
+> user requested that **double-clicking an empty area with no host links should create a text
+> element**, matching the original Excalidraw double-click-to-create-text shortcut. This extends
+> the D3 double-click-to-grab affordance (which previously did nothing on an empty-area miss).
+
+- **Behavior:** While click-through, the content script's capture-phase dblclick hit-test MISS
+  branch now grabs and posts a new `CREATE_TEXT` message when the dblclick target is **not**
+  interactive host content (links, buttons, form fields, `[role]` widgets keep their own
+  double-click behavior — the accepted click-through caveat). `components/OverlayApp.tsx`
+  dispatches a synthetic `dblclick` on the interactive canvas at the client coords, which
+  triggers Excalidraw's native `handleCanvasDoubleClick` (Selection-tool path, satisfied from
+  idle) to open a text editor at that point.
+- **Regression guard:** New permanent `dblclick-text` scenario — dblclick empty opens the text
+  editor (`.excalidraw-wysiwyg`) and committed text adds a scene element; a dblclick on a host
+  `<a>` link passes through untouched (navigates, no grab). Verified headed: `textCreated=true`,
+  `linkPassedThrough=true`.
+- **Commits:** `e470930` (message contract) · `b8c1db7` (implementation) · `6507d19` (scenario).
+
+> The three human-verify rows below remain **PENDING** — the human re-verifies the seamless-loop
+> step (now including idle hotkeys + double-click-to-create-text) on the rebuilt extension.
 
 ---
 
@@ -107,6 +158,16 @@ On a long scrollable article (e.g. an MDN or arXiv page):
 
 - [ ] There is **no state where a drawing is visible but uneditable**.
 - [ ] **No "annotate/browse" mode toggling** was ever needed — zero mode management.
+
+5. (fix-cycle 2, Item 1) While idle/click-through, press an Excalidraw tool hotkey (`r`, `o`, `a`, `l`, `p`, `t`, `e`, …) with the page focused — **not** in a page text field.
+
+- [ ] The tool arms and the overlay starts capturing **immediately** (no grab needed first).
+- [ ] Pressing a tool hotkey while typing in a page input/textarea does **not** hijack the key.
+
+6. (fix-cycle 2, Item 2) Double-click an empty area of the page (no link/button there).
+
+- [ ] A text cursor appears at that spot and you can type a note (native Excalidraw text).
+- [ ] Double-clicking **on a link** still follows the link (it is not turned into text).
 
 > Note (expected, not a failure): the click that commits an in-progress **text** edit lands on
 > the canvas (`'auto'`); the *next* click passes through. This is the platform-faithful

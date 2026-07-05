@@ -145,6 +145,58 @@ frame interrupted, so only a fraction of each delta landed. Fixed by switching t
 - **Commits:** `7027379` (fix, `entrypoints/content.ts`) · `2cef494` (test, harness scenario).
 - The three `06-UAT.md` human-verify rows stay **PENDING** — the human re-verifies on the rebuild.
 
+## Fix Cycle 2 (post-UAT — idle hotkeys + double-click-to-create-text)
+
+Two more items surfaced during the step-3 (seamless-loop) human-verify.
+
+### Item 1 (bug) — idle tool hotkeys were dead in click-through — **RESOLVED**
+
+- **Reported:** tool hotkeys (r/o/a/l/p/t/e/v/digits) did nothing while the overlay was
+  idle/click-through; they only worked after a grab put focus inside the canvas.
+- **Root cause:** while idle the overlay iframe is `pointerEvents:'none'` and keyboard focus is
+  on the **host** page, so Excalidraw's own hotkeys (bound in-iframe with
+  `handleKeyboardGlobally:false`) never received the keys.
+- **Fix:** a capture-phase keydown forwarder in `entrypoints/content.ts` (gated on overlay-ON
+  && `!capturing()` && no ctrl/meta/alt && non-editable target) maps the verified 0.18.1
+  single-key tool hotkeys and posts a new `TOOL_HOTKEY` message (preventDefault +
+  stopPropagation on consumed keys). `components/OverlayApp.tsx` enacts it via `setActiveTool`
+  (the onChange-derived `wantsCapture` engages capture) and focuses the `.excalidraw` container
+  so subsequent keys are native. `image` (`9`) is intentionally not forwarded (opens a file
+  dialog; no letter key in Excalidraw either). Key→tool map read directly from the installed
+  `@excalidraw/excalidraw@0.18.1` bundle (SHAPES array `Mm` + KEYS object), not guessed.
+- **Verified headed:** idle `r` → `pointerEvents:'auto'`; a key into a focused host `<input>`
+  and any Ctrl/Meta/Alt-modified key are ignored (no capture).
+
+### Item 2 (user-requested addition) — double-click empty area creates text
+
+- **Requested in-phase** (recorded as an addition, not a silent change): double-clicking an
+  empty area with no host links should create a text element (native Excalidraw shortcut). This
+  extends the D3 double-click-to-grab affordance, whose empty-area miss previously did nothing.
+- **Implementation:** `entrypoints/content.ts` dblclick hit-test MISS branch grabs and posts a
+  new `CREATE_TEXT` message (client coords) when the target is **not** interactive host content
+  (links/buttons/fields/`[role]` widgets keep their own dblclick behavior — the accepted
+  click-through caveat). `components/OverlayApp.tsx` dispatches a synthetic `dblclick` on the
+  interactive canvas at those coords; Excalidraw's `handleCanvasDoubleClick` (Selection-tool
+  path, satisfied from idle — verified in the bundle) opens a text editor there. Chose the
+  synthetic-dblclick path over `setActiveTool('text')` because it matches the native shortcut
+  and needs no async-flushed tool switch.
+- **Verified headed:** dblclick empty → text editor (`.excalidraw-wysiwyg`) opens, committed
+  text renders to the canvas; dblclick on a host `<a>` navigates (passes through, no grab).
+
+### Fix-cycle-2 outcome
+
+- **New message contracts:** `TOOL_HOTKEY`, `CREATE_TEXT` (`components/messages.ts`) — both
+  follow the constant + interface + payload-validating-guard convention and the WR-01/WR-02
+  source-check trust posture; the iframe enactors additionally allowlist the tool / validate the
+  target before acting.
+- **Two new permanent harness scenarios:** `hotkey-from-idle`, `dblclick-text`. Full headed
+  matrix is now **13/13 PASS** (11 prior + 2 new) against the freshly-built `.output/chrome-mv3`;
+  `bun run compile` + `bun run build` green.
+- **Commits:** `e470930` (message contracts) · `17bf0bb` (Item 1 impl) · `b8c1db7` (Item 2 impl)
+  · `6507d19` (both regression scenarios).
+- The three `06-UAT.md` human-verify rows stay **PENDING** — the human re-verifies the enriched
+  seamless-loop step (now including idle hotkeys + double-click-to-create-text) on the rebuild.
+
 ## Next Phase Readiness
 - The phase's automated acceptance gate is green (11/11 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
 - Remaining before phase close: the three human-verify rows in `06-UAT.md` and (on approval) deletion of the folded todo.
