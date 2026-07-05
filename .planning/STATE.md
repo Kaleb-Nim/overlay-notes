@@ -2,17 +2,17 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 05
-current_phase_name: smart-passthrough-shortcut
-status: phase_complete
-stopped_at: Phase 6 context gathered (discuss-phase, 9 decisions)
+current_phase: 06
+current_phase_name: seamless-always-on-annotate
+status: planned
+stopped_at: Phase 06 planned (5 plans, 3 waves, plan-checker PASSED) — ready for /gsd-execute-phase 6
 last_updated: "2026-07-05T04:50:02.809Z"
 last_activity: 2026-07-05
-last_activity_desc: Phase 05 UAT complete, user approved
+last_activity_desc: Phase 06 planned — context (discuss-phase, 9 decisions) + UI-SPEC + research + 5 plans verified
 progress:
   total_phases: 6
   completed_phases: 5
-  total_plans: 18
+  total_plans: 23
   completed_plans: 18
   percent: 83
 ---
@@ -24,14 +24,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-06-25)
 
 **Core value:** Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to the content as you scroll and reappear when you come back.
-**Current focus:** Phase 05 — smart-passthrough-shortcut
+**Current focus:** Phase 06 — seamless-always-on-annotate
 
 ## Current Position
 
-Phase: 05 (smart-passthrough-shortcut) — COMPLETE (user-approved with acknowledged gaps)
-Plan: 2 of 2 complete
-Status: Milestone v1.0 ready to complete
-Last activity: 2026-07-05 — Phase 05 UAT complete, user approved
+Phase: 06 (seamless-always-on-annotate) — PLANNED (5 plans, 3 waves; checker passed)
+Plan: 0 of 5 executed
+Status: Ready for /gsd-execute-phase 6
+Last activity: 2026-07-05 — Phase 6 discussed, researched, planned, verified
 
 Progress: [██████████] 100% (5/5 phases complete)
 
