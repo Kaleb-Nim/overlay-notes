@@ -120,6 +120,12 @@ None - plan executed exactly as written. (The diagnosis confirmed mechanism 2 li
 - **Expected/known:** whole-project `bun run compile` is intentionally RED until Wave-2 consumers migrate off the deleted `SET_MODE`/`REQUEST_MODE_TOGGLE`/`mode` names — this is the Wave-2/Wave-3 gate, not a regression. `messages.ts` typechecks clean standalone.
 - `06-FLAP-DIAGNOSIS.md` is the SC1 before-state the Wave-2/3 validation must beat (idle must settle to `'none'` with no oscillation).
 
+## Self-Check: PASSED
+
+All created/modified files exist on disk and all task commits are present in git history:
+- Files: `smart-passthrough-diagnose.cjs`, `06-FLAP-DIAGNOSIS.md`, `components/messages.ts`, `06-01-SUMMARY.md` — all FOUND.
+- Commits: `e5e2d46` (Task 1), `490c395` (Task 2), `59e8943` (SUMMARY) — all FOUND.
+
 ---
 *Phase: 06-seamless-always-on-annotate*
 *Completed: 2026-07-05*
