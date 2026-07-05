@@ -69,6 +69,11 @@
  *                                     focus in the toolbar iframe) -> a tool hotkey pressed WITHOUT
  *                                     re-focusing the host must still engage capture AND the armed tool
  *                                     must receive a subsequent drag (new element). RED pre-fix.
+ *   hotkey-while-capturing    (fc4) — pill-GRAB from click-through (grabLatch -> capturing 'auto', focus
+ *                                     returned to host) -> tool hotkey pressed WHILE capturing WITHOUT a
+ *                                     canvas click -> the armed tool must draw ink on a subsequent drag.
+ *                                     Pre-fix the !capturing() forwarder gate dropped the key (dead zone);
+ *                                     RED pre-fix (Selection rubber-band, no ink), GREEN post-fix.
  *
  * NOT Playwright-addressable -> human-verify (printed in the matrix as 'human-verify',
  * NOT FAIL; see 06-UAT.md): the MV3 action popup contents (Mode-row removal), the
@@ -212,8 +217,14 @@ async function inkBox(frame) {
 async function clickToolbar(page) {
   const tf = await toolbarFrame(page);
   if (!tf) return false;
-  await tf.waitForSelector('button', { timeout: 10000 }).catch(() => {});
-  await tf.locator('button').click({ timeout: 8000 }).catch(() => {});
+  // Target the GRAB/RELEASE pill specifically via its canonical aria-keyshortcuts. The toolbar
+  // now has TWO <button>s (the pill + the move-toolbar ⇅ control, quick 260705-sna), so a bare
+  // `locator('button')` matches both and click() fails Playwright strict-mode — silently swallowed
+  // by the .catch, leaving the overlay never grabbed. Selecting the pill by aria-keyshortcuts is
+  // unambiguous and is exactly the control every caller means by "click the toolbar".
+  const pill = tf.locator('button[aria-keyshortcuts="Alt+Shift+E"]');
+  await pill.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  await pill.click({ timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(250);
   return true;
 }
@@ -957,7 +968,14 @@ async function dblclickTextRow() {
           a = document.createElement('a');
           a.id = '__sp_lnk';
           a.textContent = 'HOST-LINK';
-          a.style.cssText = 'position:fixed;bottom:24px;left:24px;z-index:1;font-size:22px;';
+          // Position the link in a chrome-FREE zone (left-center): NOT bottom-left, which sits under
+          // Excalidraw's zoom/undo-redo footer chrome. Moving the pointer over that chrome fires the
+          // (correct, pre-existing) UI-chrome hover flip (quick 260705-sna: onHostPointerMove ->
+          // hoverUI -> applyCapture -> 'auto'), which is benign (it reverts on pointer-leave and is NOT
+          // a grab) but would make peAfterLink read 'auto' and muddy the "did a GRAB happen" assertion.
+          // left:140px,top:300px is clear of the top toolbar, the bottom-left zoom chrome, the top-right
+          // pill, and the centered HELLO text, so the only thing measured is the link pass-through.
+          a.style.cssText = 'position:fixed;top:300px;left:140px;z-index:1;font-size:22px;';
           document.body.appendChild(a);
         }
         a.setAttribute('href', href);
@@ -1060,6 +1078,103 @@ async function hotkeyAfterReleaseCycleRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
+// hotkey-while-capturing (fix-cycle 4 — "even when I click annotate, the hotkeys doesn't work"):
+// the fix-cycle-3 row above tested the RELEASE path (grab→draw→pill-release→'none'→hotkey), where
+// capturing() is FALSE so the forwarder was never blocked. The REPORTED bug is the GRAB path: clicking
+// the toolbar pill from click-through GRABS (grabLatch=true → capturing 'auto'), and the fix-cycle-3
+// blur returns keyboard focus to the HOST document (NOT the overlay iframe). Pre-fix the tool-hotkey
+// forwarder was gated on !capturing(), so a tool hotkey pressed in THIS exact state (capturing + host
+// focus, canvas NOT yet focused) was skipped by the forwarder AND never reached Excalidraw (the overlay
+// iframe has pointerEvents 'auto' but NOT keyboard focus) → DEAD ZONE. Post-fix the forwarder forwards
+// regardless of capture (the focus invariant: if the host document sees the keydown, the overlay iframe
+// does NOT have keyboard focus, so forwarding is always correct and can never double-handle), arming the
+// tool + handing focus to the canvas. This row does the pill-grab, then presses 'r' WITHOUT clicking the
+// canvas (a canvas click would focus the iframe and mask the bug), then drags: post-fix the armed
+// rectangle draws ink; pre-fix the tool is still Selection so the drag is a rubber-band select that
+// leaves NO ink. RED pre-fix (drewWithHotkeyTool=false), GREEN post-fix.
+async function hotkeyWhileCapturingRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      const idleBefore = await waitPointerEvents(page, 'none', 10, 120);
+      // GRAB from click-through via the toolbar pill (the "click annotate" path). This sets
+      // grabLatch → capturing 'auto' and (fix-cycle 3) blurs the toolbar so focus returns to the HOST
+      // document. Deliberately DO NOT click the canvas afterwards — that would focus the overlay iframe
+      // and mask the bug (once the iframe has focus Excalidraw handles keys natively). TOGGLE-SAFE
+      // retry: the pill TOGGLES (click while 'none' grabs, click while 'auto' releases), so a naive
+      // retry that re-clicks after a missed detection would release the grab. Only click while the
+      // state is 'none', so every click can only grab — never accidentally release a grab that took.
+      let capturing = (await pointerEventsOf(page)) === 'auto';
+      for (let attempt = 0; attempt < 6 && !capturing; attempt++) {
+        if ((await pointerEventsOf(page)) === 'none') await clickToolbar(page);
+        capturing = await waitPointerEvents(page, 'auto', 8, 120);
+      }
+      const peAfterGrab = await pointerEventsOf(page);
+      // Precondition evidence: WHERE is keyboard focus after the pill grab + blur? Read BOTH the host
+      // activeElement AND the overlay iframe's INNER activeElement. The reproducing dead zone is when
+      // the key can reach NEITHER the host tool-hotkey forwarder (host not focused) NOR Excalidraw's
+      // scoped `.excalidraw` container handler (the iframe's inner focus is not on that container).
+      const focusState = await page.evaluate(() => {
+        const a = document.activeElement;
+        const tag = a ? a.tagName : null;
+        const src = a && a.getAttribute ? (a.getAttribute('src') || '') : '';
+        return {
+          hostTag: tag,
+          isOverlay: tag === 'IFRAME' && src.includes('overlay.html'),
+          isToolbar: tag === 'IFRAME' && src.includes('toolbar.html'),
+        };
+      });
+      const innerFocus = frame ? await frame.evaluate(() => {
+        const a = document.activeElement;
+        if (!a) return null;
+        return {
+          tag: a.tagName,
+          cls: (a.className || '').toString().slice(0, 60),
+          onExcalidraw: !!a.closest && !!a.closest('.excalidraw'),
+          isExcalidrawContainer: a.classList ? a.classList.contains('excalidraw') : false,
+        };
+      }).catch(() => null) : null;
+      const focusNotOnOverlay = !focusState.isOverlay;
+      const inkBefore = await inkBox(frame);            // fresh overlay → no ink yet (expected null)
+      // HOTKEY while capturing, WITHOUT focusing the canvas first: arm the rectangle tool.
+      await page.keyboard.press('r');
+      await page.waitForTimeout(250);
+      // DRAW: drag on the canvas. Post-fix the armed rectangle draws a rect (ink appears); pre-fix the
+      // tool is still Selection (the 'r' died in the dead zone) so the drag is a rubber-band select that
+      // leaves no persistent ink.
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const cx = Math.round(vw.width / 2), cy = Math.round(vw.height / 2);
+      const d = { x1: cx - 80, y1: cy - 40, x2: cx + 80, y2: cy + 40 };
+      await page.mouse.move(d.x1, d.y1);
+      await page.mouse.down();
+      await page.mouse.move((d.x1 + d.x2) / 2, (d.y1 + d.y2) / 2, { steps: 6 });
+      await page.mouse.move(d.x2, d.y2, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForTimeout(250);
+      const inkAfter = await inkBox(frame);
+      const stillCapturing = (await pointerEventsOf(page)) === 'auto';
+      // Post-fix: a rectangle was drawn where there was none. Require a solid pixel count so a transient
+      // selection outline can't spoof it (a rubber-band drag over EMPTY canvas leaves nothing selected,
+      // so it produces no persistent ink at all).
+      const drewWithHotkeyTool = !inkBefore && !!inkAfter && inkAfter.count > 40;
+      // Focus (host activeElement / overlay inner activeElement / focusNotOnOverlay) is recorded as
+      // EVIDENCE of the dead-zone precondition but is NOT a pass gate: the behavioral outcome
+      // (drewWithHotkeyTool) is the regression guard, so the row stays green regardless of the exact
+      // resting focus the fix produces (mirrors hotkey-after-release-cycle's activeIsToolbar).
+      results['hotkey-while-capturing'] = {
+        url: TEST_URL, idleBefore, capturing, peAfterGrab, focusState, innerFocus, focusNotOnOverlay,
+        inkBefore, inkAfter, stillCapturing, drewWithHotkeyTool,
+        pass: idleBefore && capturing && drewWithHotkeyTool && stillCapturing,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 130000, 'hotkey-while-capturing');
+  } catch (e) { results['hotkey-while-capturing'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
 // ─── Matrix ─────────────────────────────────────────────────────────────────────
 function pf(b) { return b === true ? 'PASS' : b === false ? 'FAIL' : '—'; }
 function printMatrix() {
@@ -1071,6 +1186,7 @@ function printMatrix() {
   const sf = results['scroll-fidelity'] || {};
   const hk = results['hotkey-from-idle'] || {}, dt = results['dblclick-text'] || {};
   const hrc = results['hotkey-after-release-cycle'] || {};
+  const hwc = results['hotkey-while-capturing'] || {};
   const idlePass = ip.reachedIdle && ip.pointerEventsInIdle === 'none' && ip.settledStable && ip.drawingsStillVisible &&
     ip.clickPassedThrough && ip.wheelPassedThrough && ip.textSelectionPassedThrough;
   const rows = {
@@ -1088,6 +1204,7 @@ function printMatrix() {
     'hotkey-from-idle (fix-cycle 2 Item 1: idle tool hotkeys engage capture, editable ignored)': hk.pass,
     'dblclick-text (fix-cycle 2 Item 2: empty dblclick creates text, host link passes through)': dt.pass,
     'hotkey-after-release-cycle (fix-cycle 3: hotkey works after grab→draw→pill-release focus trap)': hrc.pass,
+    'hotkey-while-capturing (fix-cycle 4: hotkey works after pill-grab while capturing + host focus)': hwc.pass,
   };
   console.log('\n### Phase-6 Single-Mode / Canvas-Lock Validation Matrix\n');
   console.log('| Row | Result |');
@@ -1130,6 +1247,7 @@ function printMatrix() {
     'hotkey-from-idle': () => hotkeyFromIdleRow(),
     'dblclick-text': () => dblclickTextRow(),
     'hotkey-after-release-cycle': () => hotkeyAfterReleaseCycleRow(),
+    'hotkey-while-capturing': () => hotkeyWhileCapturingRow(),
   };
   if (SCENARIO === 'all') { for (const fn of Object.values(run)) await fn(); }
   else if (run[SCENARIO]) { await run[SCENARIO](); }

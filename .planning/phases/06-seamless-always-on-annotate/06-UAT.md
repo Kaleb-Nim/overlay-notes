@@ -30,12 +30,13 @@ Headed Playwright run against the freshly-built `.output/chrome-mv3` (Plans 02/0
 | hotkey-from-idle | fix-cycle 2 Item 1 — overlay ON + idle: a tool hotkey on the HOST page engages capture; the same key into a host `<input>` is ignored (no capture; key typed) | PASS |
 | dblclick-text | fix-cycle 2 Item 2 — dblclick an empty non-interactive host area opens the Excalidraw text editor + committed text adds a scene element; a dblclick on a host link passes through (no grab; navigates) | PASS |
 | hotkey-after-release-cycle | fix-cycle 3 — grab→draw→release via the toolbar PILL (traps keyboard focus in the toolbar iframe)→ a tool hotkey pressed WITHOUT re-focusing the host still engages capture AND the armed tool receives a subsequent drag (new element) | PASS |
+| hotkey-while-capturing | fix-cycle 4 — pill-GRAB from click-through (grabLatch→capturing `'auto'`, focus returned to host) → a tool hotkey pressed WHILE capturing WITHOUT a canvas click arms the tool and draws ink on a subsequent drag (RED pre-fix: the `!capturing()` gate drops the key → Selection rubber-band, no ink) | PASS |
 
 Run: `bunx wxt prepare && bun run compile && bun run build` then
 `PLAYWRIGHT_PATH=$HOME/.claude/node_modules/playwright node .claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs "$(pwd)/.output/chrome-mv3" all`
 
 `bun run compile` exits 0 (whole-project typecheck green — the Plans 01–04 integration gate).
-Full headed matrix is **14/14 PASS** after fix-cycle 3 (the three fix-cycle rows below).
+Full headed matrix is **15/15 PASS** after fix-cycle 4 (the four fix-cycle rows below).
 
 ---
 
@@ -124,6 +125,48 @@ Full headed matrix is **14/14 PASS** after fix-cycle 3 (the three fix-cycle rows
   (`activeIsToolbar=false`, `engaged=true`, `drewNewElement=true`). Full matrix now **14/14 PASS**.
 - **Fix commits:** `0414c91` (production fix) · `2fc381d` (regression scenario).
 
+#### Gap 2 re-opened then closed (fix-cycle 4) — the GRAB path had the same dead zone
+
+- **Reported (verbatim):** "Currently when I try it, even when I click annotate, the hotkeys doesn't
+  work. However, after I double click to enter the text mode and write notes, I'm able to use the
+  hotkeys."
+- **Why fix-cycle 3 was incomplete:** fix-cycle 3 tested and fixed the **release** path
+  (grab→draw→pill-release→`'none'`→hotkey), where `capturing()` is **false** so the forwarder was
+  never blocked — its blur returns toolbar focus to the host and the forwarder fires. But the reported
+  bug is the **grab** path: clicking the pill from click-through **grabs** (`grabLatch=true` →
+  `capturing()` true, `pointerEvents:'auto'`) and the fix-cycle-3 blur returns keyboard focus to the
+  **host document** (the overlay iframe is NOT focused). The `hotkey-after-release-cycle` scenario
+  never exercised that state.
+- **Real root cause (traced empirically — headed `document.activeElement` + inner-frame focus probe):**
+  the tool-hotkey forwarder was gated `if (!ui || capturing()) return`. After a pill grab the state is
+  **capturing + host focus + overlay iframe unfocused**, so the `capturing()` gate made the forwarder
+  skip the key, while Excalidraw never saw it either (its iframe lacks keyboard focus) — a **capturing-gate
+  dead zone**. The dblclick-to-text path "fixes" it only as a side effect: its enactor calls
+  `focusCanvas()`, after which keys are native. Confirmed trace (fixed harness): `capturing=true`,
+  host `activeElement=BODY`, overlay inner `activeElement=BODY`, `'r'` dropped → **no ink** (Selection
+  rubber-band) pre-fix.
+- **Fix:** Remove the `!capturing()` gate from `onToolHotkey` in `entrypoints/content.ts`, replaced by
+  the **focus invariant**: a keydown is delivered to exactly one focused document, so if this
+  host-document capture-phase listener fires at all, the overlay iframe does NOT have keyboard focus,
+  and forwarding is **always** correct and can never double-handle (when the iframe has focus the host
+  never sees the event). The overlay-on, modifier, and editable-target gates are unchanged. This
+  uniformly covers **every** capture-engaging path that leaves host focus — pill grab, host Alt+Shift+E
+  grab, and dblclick re-grab (SELECT_ELEMENT, whose enactor does not focus the canvas). The optional
+  cross-iframe focus hand-off on grab was **deliberately skipped**: the forwarder invariant makes it
+  unnecessary for correctness, and the TOOL_HOTKEY enactor's existing `focusCanvas()` migrates focus
+  to native handling after the first forwarded key, whereas focusing a cross-origin extension iframe
+  from the content script is fragile.
+- **Regression guard:** New permanent `hotkey-while-capturing` scenario — pill-grab from click-through
+  → tool hotkey WHILE capturing WITHOUT a canvas click → the armed rectangle must draw ink on a
+  subsequent drag. Verified **RED** against the pre-fix build (`capturing=true`, host focus `BODY`,
+  `drewWithHotkeyTool=false`, `inkAfter=null`) and **GREEN** after the fix (`drewWithHotkeyTool=true`,
+  a 2191-px rectangle drawn, `stillCapturing=true`). Harness robustness also hardened: `clickToolbar`
+  now targets the grab/release pill by `aria-keyshortcuts` (the toolbar has two buttons, so the old
+  bare `locator('button')` failed Playwright strict-mode and silently never grabbed), and the
+  `dblclick-text` negative-half link moved out of Excalidraw's bottom-left zoom/footer chrome so the
+  benign UI-chrome hover flip no longer reads `peAfterLink='auto'`. Full matrix now **15/15 PASS**.
+- **Fix commits:** `cd9b74c` (production fix) · `101dd0c` (regression scenario + harness robustness).
+
 ### Addition (user-requested, in-phase) — double-click empty area creates text
 
 > Recorded as an in-phase **addition** (not a silent change): during step-3 human-verify the
@@ -202,6 +245,10 @@ On a long scrollable article (e.g. an MDN or arXiv page):
 5b. (fix-cycle 3) Grab the canvas (click the pill), draw a note, then **release by clicking the pill** again. Without clicking anywhere else, press a tool hotkey (`r`/`o`/…).
 
 - [ ] The tool arms and capturing engages — the hotkey works **even right after clicking the pill** (no longer dead once you've "clicked the screen").
+
+5c. (fix-cycle 4) From click-through, **click the pill to Annotate (grab)** and — without clicking the canvas or double-clicking — press a tool hotkey (`r`/`o`/…), then drag on the canvas.
+
+- [ ] The tool arms and the drag draws with that tool — the hotkey works **right after clicking annotate** (no longer requiring a double-click-to-text first to "wake up" the hotkeys).
 
 6. (fix-cycle 2, Item 2) Double-click an empty area of the page (no link/button there).
 

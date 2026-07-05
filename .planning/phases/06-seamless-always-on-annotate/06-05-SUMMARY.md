@@ -231,6 +231,50 @@ Two more items surfaced during the step-3 (seamless-loop) human-verify.
 - The three `06-UAT.md` human-verify rows remain **PENDING** — the human re-verifies the
   seamless-loop step (now including the pill-release → hotkey case, step 5b) on the rebuild.
 
+### Fix-cycle-4 addendum — hotkeys still dead after clicking Annotate (the GRAB path)
+
+- **Reported (verbatim):** "Currently when I try it, even when I click annotate, the hotkeys doesn't
+  work. However, after I double click to enter the text mode and write notes, I'm able to use the
+  hotkeys."
+- **Why fix-cycle 3 was incomplete:** fix-cycle 3 fixed the **release** path
+  (grab→draw→pill-release→`'none'`→hotkey), where `capturing()` is **false** so the forwarder was
+  never blocked. The reported bug is the **grab** path: clicking the pill from click-through
+  **grabs** (`grabLatch=true` → `capturing()` true, `pointerEvents:'auto'`), and the fix-cycle-3
+  blur returns keyboard focus to the **host document** while the overlay iframe stays unfocused.
+  The `hotkey-after-release-cycle` scenario never exercised that state.
+- **Real root cause (traced empirically — headed `document.activeElement` + inner-frame probe):**
+  the forwarder was gated `if (!ui || capturing()) return`. After a pill grab the state is
+  **capturing + host focus + overlay iframe unfocused**, so the `capturing()` gate skipped the key
+  while Excalidraw never saw it either (its iframe lacks keyboard focus) — a **capturing-gate dead
+  zone**. The dblclick-to-text path only "fixed" it as a side effect (its enactor focuses the
+  canvas). Confirmed trace (fixed harness, pre-fix build): `capturing=true`, host `activeElement=BODY`,
+  overlay inner `activeElement=BODY`, `'r'` dropped → **no ink** (Selection rubber-band).
+- **Fix (one minimal change):** `entrypoints/content.ts` — remove the `!capturing()` gate from
+  `onToolHotkey`, replaced by the **focus invariant**: a keydown reaches exactly one focused
+  document, so if this host-document capture-phase listener fires at all, the overlay iframe does NOT
+  have keyboard focus and forwarding is always correct and can never double-handle. The overlay-on,
+  modifier, and editable-target gates are unchanged. Uniformly covers every capture-engaging path
+  that leaves host focus — pill grab, host Alt+Shift+E grab, and dblclick re-grab. The optional
+  cross-iframe focus hand-off on grab (analysis item 2) was **deliberately skipped**: the forwarder
+  invariant makes it unnecessary for correctness, and the enactor's existing `focusCanvas()` migrates
+  focus to native handling after the first forwarded key, whereas focusing a cross-origin extension
+  iframe from the content script is fragile.
+- **Regression guard:** new permanent `hotkey-while-capturing` scenario in
+  `smart-passthrough-validate.cjs` — pill-grab from click-through → tool hotkey WHILE capturing
+  WITHOUT a canvas click → the armed rectangle must draw ink on a subsequent drag. Verified **RED**
+  pre-fix (`capturing=true`, host focus `BODY`, `drewWithHotkeyTool=false`, `inkAfter=null`) and
+  **GREEN** post-fix (`drewWithHotkeyTool=true`, 2191-px rectangle, `stillCapturing=true`). Two
+  latent harness bugs were also hardened while reaching a trustworthy RED→GREEN: `clickToolbar` now
+  selects the grab/release pill by `aria-keyshortcuts` (the toolbar has **two** `<button>`s — pill +
+  move ⇅ — so the old bare `locator('button')` failed Playwright strict-mode and silently never
+  grabbed), and the `dblclick-text` negative-half link moved out of Excalidraw's bottom-left
+  zoom/footer chrome so the benign UI-chrome hover flip no longer reads `peAfterLink='auto'`. Full
+  headed matrix now **15/15 PASS**; `bun run compile` + `bun run build` green.
+- **Commits:** `cd9b74c` (production fix) · `101dd0c` (regression scenario + harness robustness) ·
+  docs (this file + `06-UAT.md`).
+- The three `06-UAT.md` human-verify rows remain **PENDING** — the human re-verifies the
+  seamless-loop step (now including the click-Annotate → hotkey case, step 5c) on the rebuild.
+
 ## Next Phase Readiness
 - The phase's automated acceptance gate is green (11/11 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
 - Remaining before phase close: the three human-verify rows in `06-UAT.md` and (on approval) deletion of the folded todo.
