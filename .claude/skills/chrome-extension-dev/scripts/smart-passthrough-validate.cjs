@@ -59,6 +59,12 @@
  *                                     D over a capturing overlay -> assert host scrollY moved >=90% of
  *                                     D (the two-arg scrollBy honored CSS smooth-scroll and crawled;
  *                                     the fix is the {behavior:'instant'} options form).
+ *   hotkey-from-idle  (fix-cycle 2 I1)— overlay ON + idle: a tool hotkey pressed on the HOST page
+ *                                     engages capture (idle hotkeys were dead pre-fix); the same key
+ *                                     into a focused host <input> is ignored (no capture; key typed).
+ *   dblclick-text     (fix-cycle 2 I2)— dblclick an EMPTY non-interactive host area -> Excalidraw text
+ *                                     editor opens + committed text adds a scene element; a dblclick on
+ *                                     a host <a> link passes through untouched (no grab; navigates).
  *
  * NOT Playwright-addressable -> human-verify (printed in the matrix as 'human-verify',
  * NOT FAIL; see 06-UAT.md): the MV3 action popup contents (Mode-row removal), the
@@ -69,7 +75,8 @@
  *   node smart-passthrough-validate.cjs /abs/path/to/.output/chrome-mv3 [scenario]
  *   scenarios: fresh-clickthrough | idle-passthrough | capture-on-tool | capture-on-selection |
  *              no-flip-mid-drag | regrab-from-idle | shortcut-hint | wheel-forward |
- *              midstroke-freeze | canvas-lock | scroll-fidelity | all
+ *              midstroke-freeze | canvas-lock | scroll-fidelity | hotkey-from-idle |
+ *              dblclick-text | all
  *   (default: all)
  * Output: <RESULT_JSON>…</RESULT_JSON> then a markdown PASS/FAIL matrix on stdout.
  *
@@ -298,6 +305,23 @@ async function drawAndStayCapturing(page, frame, x1, y1, x2, y2) {
   // re-grab so the wheel lands in the iframe.
   if ((await pointerEventsOf(page)) !== 'auto') await grabViaToolbar(page);
   return inkBox(frame);
+}
+
+// Give the HOST document deterministic keyboard focus (a focusable sink div), so a
+// subsequent page.keyboard.press lands on the host — where the capture-phase tool-hotkey
+// forwarder lives — not on a subframe. Used by the hotkey-from-idle scenario.
+async function focusHost(page) {
+  await page.evaluate(() => {
+    let s = document.getElementById('__sp_sink');
+    if (!s) {
+      s = document.createElement('div');
+      s.id = '__sp_sink';
+      s.tabIndex = 0;
+      s.style.cssText = 'position:fixed;top:4px;left:4px;width:8px;height:8px;z-index:1;';
+      document.body.appendChild(s);
+    }
+    s.focus();
+  });
 }
 
 // Inject a tall host spacer so window.scrollBy has room (wheel-forward / midstroke).
@@ -833,6 +857,131 @@ async function scrollFidelityRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
+// hotkey-from-idle (fix-cycle 2, Item 1 — "idle hotkeys dead" bug): with the overlay ON and
+// IDLE (click-through 'none'), a single-key Excalidraw tool hotkey pressed on the HOST page
+// must engage capture (the content-script forwarder posts TOOL_HOTKEY -> setActiveTool -> the
+// derived wantsCapture flips -> pointerEvents 'auto'). NEGATIVE half: the same key pressed
+// while a host <input> is focused must NOT engage capture (the forwarder skips editable
+// targets) and must type into the input instead.
+async function hotkeyFromIdleRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      const idleBefore = await waitPointerEvents(page, 'none', 10, 120);
+      // (a) POSITIVE: tool hotkey on the host engages capture.
+      await focusHost(page);
+      const peBeforeHotkey = await pointerEventsOf(page);
+      await page.keyboard.press('r');                 // rectangle — a non-selection tool
+      const engaged = await waitPointerEvents(page, 'auto');
+      const peAfterHotkey = await pointerEventsOf(page);
+      // Release back to idle for the negative half (FORCE_IDLE resets to Selection -> 'none').
+      await clickToolbar(page);
+      await waitPointerEvents(page, 'none', 10, 120);
+      // (b) NEGATIVE: the same class of key into a focused host <input> must NOT capture.
+      await page.evaluate(() => {
+        let i = document.getElementById('__sp_inp');
+        if (!i) {
+          i = document.createElement('input');
+          i.id = '__sp_inp';
+          i.style.cssText = 'position:fixed;top:20px;left:20px;z-index:1;';
+          document.body.appendChild(i);
+        }
+        i.value = '';
+        i.focus();
+      });
+      const peBeforeInput = await pointerEventsOf(page);
+      await page.keyboard.press('o');                 // ellipse hotkey — must be ignored here
+      await page.waitForTimeout(500);
+      const peAfterInput = await pointerEventsOf(page);
+      const inputValue = await page.evaluate(() => document.getElementById('__sp_inp').value);
+      const hotkeyEngagedCapture = engaged && peAfterHotkey === 'auto';
+      const inputKeyIgnored = peAfterInput === 'none' && inputValue === 'o';
+      results['hotkey-from-idle'] = {
+        url: TEST_URL, idleBefore, peBeforeHotkey, peAfterHotkey, engaged,
+        peBeforeInput, peAfterInput, inputValue,
+        hotkeyEngagedCapture, inputKeyIgnored,
+        pass: idleBefore && hotkeyEngagedCapture && inputKeyIgnored,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 120000, 'hotkey-from-idle');
+  } catch (e) { results['hotkey-from-idle'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
+// dblclick-text (fix-cycle 2, Item 2 — double-click empty area -> text): a dblclick on an
+// EMPTY, non-interactive host area while click-through must grab and open Excalidraw's native
+// text editor at that point (content posts CREATE_TEXT -> iframe dispatches a synthetic
+// dblclick -> handleCanvasDoubleClick opens the editor); typing then committing adds a text
+// element to the scene (ink appears). NEGATIVE half: a dblclick on a host <a> link must pass
+// through untouched (no grab; the link navigates).
+async function dblclickTextRow() {
+  let env;
+  try {
+    env = await launch();
+    await withTimeout((async () => {
+      const sink = {};
+      const { page, frame } = await overlayOn(env.ctx, env.sw, TEST_URL, sink);
+      const idleBefore = await waitPointerEvents(page, 'none', 10, 120);
+      const vw = page.viewportSize() || { width: 1280, height: 720 };
+      const ex = Math.round(vw.width / 2), ey = Math.round(vw.height * 0.55);
+      // (a) POSITIVE: dblclick empty -> text editor opens, capture engages.
+      const peBeforeDbl = await pointerEventsOf(page);
+      await page.mouse.dblclick(ex, ey).catch(() => {});
+      await page.waitForTimeout(400);
+      const peAfterDbl = await waitPointerEvents(page, 'auto') ? 'auto' : await pointerEventsOf(page);
+      const editorOpened = frame ? await frame.evaluate(() =>
+        !!document.querySelector('.excalidraw-wysiwyg') ||
+        !!document.querySelector('.excalidraw-textEditorContainer')) : false;
+      // Type + commit; the committed text renders to the canvas (scene gains a text element).
+      await page.keyboard.type('HELLO');
+      await page.waitForTimeout(200);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      const inkAfterText = await inkBox(frame);
+      const textElementAdded = !!inkAfterText;
+      // Release back to idle for the negative half.
+      await clickToolbar(page);
+      await waitPointerEvents(page, 'none', 10, 120);
+      // (b) NEGATIVE: a dblclick on a host link passes through (no grab) and navigates.
+      const linkHref = '#sp_nav_' + Date.now();
+      await page.evaluate((href) => {
+        let a = document.getElementById('__sp_lnk');
+        if (!a) {
+          a = document.createElement('a');
+          a.id = '__sp_lnk';
+          a.textContent = 'HOST-LINK';
+          a.style.cssText = 'position:fixed;bottom:24px;left:24px;z-index:1;font-size:22px;';
+          document.body.appendChild(a);
+        }
+        a.setAttribute('href', href);
+        if (location.hash) history.replaceState(null, '', location.pathname);
+      }, linkHref);
+      const lb = await page.evaluate(() => {
+        const r = document.getElementById('__sp_lnk').getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      });
+      const peBeforeLink = await pointerEventsOf(page);
+      await page.mouse.dblclick(lb.x, lb.y).catch(() => {});
+      await page.waitForTimeout(400);
+      const peAfterLink = await pointerEventsOf(page);
+      const navigated = await page.evaluate((h) => location.hash === h, linkHref);
+      const textCreated = peAfterDbl === 'auto' && editorOpened && textElementAdded;
+      const linkPassedThrough = peBeforeLink === 'none' && peAfterLink === 'none' && navigated;
+      results['dblclick-text'] = {
+        url: TEST_URL, idleBefore, peBeforeDbl, peAfterDbl, editorOpened, inkAfterText,
+        peBeforeLink, peAfterLink, navigated,
+        textCreated, linkPassedThrough,
+        pass: idleBefore && textCreated && linkPassedThrough,
+        consoleErrorCount: (sink.consoleErrors || []).length,
+      };
+    })(), 120000, 'dblclick-text');
+  } catch (e) { results['dblclick-text'] = { error: e.message }; }
+  finally { if (env) await env.ctx.close().catch(() => {}); }
+}
+
 // ─── Matrix ─────────────────────────────────────────────────────────────────────
 function pf(b) { return b === true ? 'PASS' : b === false ? 'FAIL' : '—'; }
 function printMatrix() {
@@ -842,6 +991,7 @@ function printMatrix() {
   const sh = results['shortcut-hint'] || {}, wf = results['wheel-forward'] || {};
   const mf = results['midstroke-freeze'] || {}, cl = results['canvas-lock'] || {};
   const sf = results['scroll-fidelity'] || {};
+  const hk = results['hotkey-from-idle'] || {}, dt = results['dblclick-text'] || {};
   const idlePass = ip.reachedIdle && ip.pointerEventsInIdle === 'none' && ip.settledStable && ip.drawingsStillVisible &&
     ip.clickPassedThrough && ip.wheelPassedThrough && ip.textSelectionPassedThrough;
   const rows = {
@@ -856,6 +1006,8 @@ function printMatrix() {
     'midstroke-freeze (D1b)': mf.pass,
     'canvas-lock (ANCH-03)': cl.pass,
     'scroll-fidelity (06-UAT: smooth-scroll no attenuation)': sf.pass,
+    'hotkey-from-idle (fix-cycle 2 Item 1: idle tool hotkeys engage capture, editable ignored)': hk.pass,
+    'dblclick-text (fix-cycle 2 Item 2: empty dblclick creates text, host link passes through)': dt.pass,
   };
   console.log('\n### Phase-6 Single-Mode / Canvas-Lock Validation Matrix\n');
   console.log('| Row | Result |');
@@ -895,6 +1047,8 @@ function printMatrix() {
     'midstroke-freeze': () => midstrokeFreezeRow(),
     'canvas-lock': () => canvasLockRow(),
     'scroll-fidelity': () => scrollFidelityRow(),
+    'hotkey-from-idle': () => hotkeyFromIdleRow(),
+    'dblclick-text': () => dblclickTextRow(),
   };
   if (SCENARIO === 'all') { for (const fn of Object.values(run)) await fn(); }
   else if (run[SCENARIO]) { await run[SCENARIO](); }
