@@ -10,6 +10,8 @@ import {
   isOverlayReady,
   isReleaseGrab,
   isToggleOverlay,
+  isUiHover,
+  isUiRects,
   isWheelForward,
   CREATE_TEXT,
   REPORT_STATE,
@@ -162,6 +164,28 @@ export default defineContentScript({
     // still grabs it.
     const HIT_PAD = 6;
 
+    // Quick 260705-sna — the THIRD pointer-events input: UI-chrome hover. While
+    // the overlay is click-through, its Excalidraw toolbar is visible but
+    // unclickable (the iframe is pointerEvents:'none'), so clicking a tool
+    // actually clicked the host page beneath — THE reported bug. Fix: the
+    // overlay iframe pushes the viewport rects of its UI chrome (UI_RECTS,
+    // client coords — the iframe is full-viewport fixed inset:0, so they map
+    // 1:1 onto host client coords); a host pointermove hit-test flips
+    // `hoverUI=true` when the pointer enters a rect, which widens the
+    // pointerEvents expression to 'auto' so the next click lands on the
+    // toolbar. Once the iframe is 'auto' the host stops receiving pointermove —
+    // the EXIT path is the overlay's own leave-detection (UI_HOVER{false}).
+    // `hoverUI` NEVER feeds the CAPTURE_STATE broadcast (a mere hover must not
+    // repaint the pill to "Annotate") and never touches the derived-capture
+    // model (wantsCapture/grabLatch semantics unchanged).
+    let hoverUI = false;
+    let uiRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+    // Symmetric slop (px, viewport space) around each cached UI-chrome rect in
+    // the hover hit-test, so the flip happens just before the pointer visually
+    // reaches the chrome edge (no dead sliver at the border).
+    const UI_HOVER_PAD = 4;
+
     // Compute the normalized HOST-page key and post it to the overlay iframe.
     //
     // targetOrigin MUST be '*' here, NOT the extension origin. The overlay iframe
@@ -261,7 +285,12 @@ export default defineContentScript({
     // stays 'auto' so the pill is reachable whether the overlay captures or not.
     function applyCapture() {
       if (currentIframe) {
-        currentIframe.style.pointerEvents = capturing() ? 'auto' : 'none';
+        // Quick 260705-sna — `hoverUI` is a PARALLEL widening input: the iframe
+        // is interactive while capturing OR while the pointer hovers Excalidraw
+        // UI chrome. It deliberately does NOT feed CAPTURE_STATE below — a mere
+        // hover must never repaint the toolbar pill to "Annotate".
+        currentIframe.style.pointerEvents =
+          capturing() || hoverUI ? 'auto' : 'none';
       }
       toolbarIframe?.contentWindow?.postMessage(
         { type: CAPTURE_STATE, capturing: capturing() } satisfies CaptureStateMessage,
@@ -440,6 +469,34 @@ export default defineContentScript({
       );
     }
 
+    // Quick 260705-sna — host pointermove hover hit-test (the ENTER half of the
+    // UI-chrome click-routing fix). While the overlay is click-through, the host
+    // still receives pointermove; hit-test the pointer against the cached
+    // UI_RECTS (viewport coords, ~4px pad) and flip `hoverUI` on entry so the
+    // iframe goes 'auto' and the toolbar becomes clickable. Passive + a simple
+    // bounds loop over a <=UI_RECTS_MAX array — no layout reads in this path
+    // (T-Q-02). NOTE: once the iframe is 'auto' the host stops receiving
+    // pointermove, so the EXIT path is the overlay's UI_HOVER{overUI:false}
+    // leave-detection, never this listener.
+    function onHostPointerMove(e: PointerEvent) {
+      if (!ui) return;
+      if (capturing()) return; // iframe already interactive
+      if (hoverUI) return; // already flipped; exit is UI_HOVER{false}
+      const x = e.clientX;
+      const y = e.clientY;
+      const hit = uiRects.some(
+        (r) =>
+          x >= r.x - UI_HOVER_PAD &&
+          x <= r.x + r.w + UI_HOVER_PAD &&
+          y >= r.y - UI_HOVER_PAD &&
+          y <= r.y + r.h + UI_HOVER_PAD,
+      );
+      if (hit) {
+        hoverUI = true;
+        applyCapture();
+      }
+    }
+
     // Detect host-page route changes that fire no native event. Monkeypatch
     // history.pushState/replaceState so each call runs the original then `cb`,
     // and listen for popstate/hashchange. Returns a teardown that restores the
@@ -499,6 +556,11 @@ export default defineContentScript({
         // Phase 6 (D3 §3 / D1b) — tear down the dblclick hit-test listener and the
         // wheel-forward accumulator so no listener/rAF leaks across on/off cycles.
         document.removeEventListener('dblclick', onDblClick, true);
+        // Quick 260705-sna — tear down the hover hit-test listener (matching
+        // capture flag) and reset its state so the next overlay-on starts clean.
+        document.removeEventListener('pointermove', onHostPointerMove, true);
+        hoverUI = false;
+        uiRects = [];
         cancelAnimationFrame(wheelRafId);
         wheelRafId = 0;
         wheelAccX = 0;
@@ -619,6 +681,24 @@ export default defineContentScript({
           // enforced the length cap + per-item validation (T-06-01). Nothing else
           // writes boundsCache.
           boundsCache = event.data.bounds;
+        } else if (
+          isUiRects(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Quick 260705-sna — replace the UI-chrome rect cache for the hover
+          // hit-test. Only the overlay iframe emits it (same source gate as
+          // ELEMENT_BOUNDS); isUiRects already enforced the UI_RECTS_MAX cap +
+          // per-item numeric validation (T-Q-01). Nothing else writes uiRects.
+          uiRects = event.data.rects;
+        } else if (
+          isUiHover(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Quick 260705-sna — the EXIT half of the hover flip: the overlay's
+          // leave-detection reports whether the pointer is over UI chrome; on
+          // overUI=false the iframe returns to click-through (unless capturing).
+          hoverUI = event.data.overUI;
+          applyCapture();
         }
       };
       stopIframeMessages?.();
@@ -664,6 +744,13 @@ export default defineContentScript({
           // Phase 6 (D3 §3) — capture-phase dblclick hit-test on the host document,
           // so a double-click on an existing drawing while click-through grabs it.
           document.addEventListener('dblclick', onDblClick, true);
+          // Quick 260705-sna — hover hit-test so Excalidraw UI chrome receives
+          // clicks while the overlay is click-through (capture + passive: never
+          // blocks host pointer handling).
+          document.addEventListener('pointermove', onHostPointerMove, {
+            capture: true,
+            passive: true,
+          });
           sendScroll();
           applyCapture();
 
