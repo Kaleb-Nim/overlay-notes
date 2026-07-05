@@ -393,6 +393,92 @@ export function isElementBounds(msg: unknown): msg is ElementBoundsMessage {
 }
 
 /**
+ * Phase 6 (fix-cycle 2) — TOOL_HOTKEY. Direction: content-script -> overlay iframe.
+ * Fixes the UAT-reported "idle hotkeys dead" bug: while the overlay is click-through
+ * (`pointerEvents:'none'`) keyboard focus lives on the HOST page, so Excalidraw's own
+ * single-key tool hotkeys (r/o/a/l/p/t/e/v/digits) never reach the iframe — they only
+ * worked after a grab put focus inside the canvas. The content script now runs a
+ * capture-phase keydown forwarder that (while the overlay is ON and NOT capturing, no
+ * ctrl/meta/alt modifier, non-editable target) maps a single-key Excalidraw tool hotkey
+ * to its tool and posts it here; the iframe calls `excalidrawAPI.setActiveTool({type})`
+ * (the existing onChange-derived `wantsCapture` then engages capture automatically) and
+ * focuses the canvas so SUBSEQUENT keys work natively inside Excalidraw.
+ *
+ * `tool` is the resolved Excalidraw ToolType string (the host owns the verified 0.18.1
+ * key->tool map, so the payload is already semantic, not a raw key). `isToolHotkey` is
+ * PAYLOAD-validating (checks `typeof tool === 'string'`, mirroring isSelectElement's
+ * string check): the V5 input-validation control applied AFTER the iframe's
+ * `event.source === window.parent` source check (WR-01/WR-02). The iframe additionally
+ * validates the tool against a known allowlist before calling setActiveTool (a forged
+ * TOOL_HOTKEY could otherwise name an unknown tool — worst case, view-state only on this
+ * page's own overlay, matching the accepted T-06 posture).
+ */
+export const TOOL_HOTKEY = 'TOOL_HOTKEY' as const;
+
+export interface ToolHotkeyMessage {
+  type: typeof TOOL_HOTKEY;
+  tool: string;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * TOOL_HOTKEY AND whose `tool` is a string. The string-payload check is the V5
+ * input-validation control for the forwarded tool hotkey crossing the content-script ->
+ * overlay-iframe boundary.
+ */
+export function isToolHotkey(msg: unknown): msg is ToolHotkeyMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === TOOL_HOTKEY &&
+    typeof (msg as { tool?: unknown }).tool === 'string'
+  );
+}
+
+/**
+ * Phase 6 (fix-cycle 2) — CREATE_TEXT. Direction: content-script -> overlay iframe.
+ * Adds the user-requested "double-click empty area -> create text" affordance (native
+ * Excalidraw behavior). The content script's capture-phase dblclick handler already
+ * hit-tests cached element bounds (SELECT_ELEMENT on a hit); this is the MISS branch:
+ * when a click-through dblclick lands on empty, NON-INTERACTIVE host content (not a link,
+ * button, form field, etc.), the content script grabs (grabLatch=true + applyCapture) and
+ * posts CREATE_TEXT with the CLIENT (viewport) coords of the dblclick. Because the overlay
+ * iframe is a full-viewport `fixed inset:0` element, those client coords map 1:1 into the
+ * iframe's own canvas, so the iframe enacts Excalidraw's native double-click-to-create-text
+ * by dispatching a synthetic `dblclick` on the interactive canvas at (x,y) — Excalidraw's
+ * `handleCanvasDoubleClick` reads `clientX/clientY` and creates+opens a text editor when
+ * the Selection tool is active (the idle state this path fires from). Dblclicks on
+ * interactive host content still pass through untouched (the accepted click-through caveat).
+ *
+ * `isCreateText` is PAYLOAD-validating (checks `x` and `y` are both numbers, mirroring
+ * isScrollSync/isWheelForward): the V5 input-validation control applied AFTER the iframe's
+ * `event.source === window.parent` source check (WR-01/WR-02).
+ */
+export const CREATE_TEXT = 'CREATE_TEXT' as const;
+
+export interface CreateTextMessage {
+  type: typeof CREATE_TEXT;
+  x: number;
+  y: number;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * CREATE_TEXT AND whose `x` and `y` are both numbers. The numeric-payload check is the
+ * V5 input-validation control for the create-text request crossing the content-script ->
+ * overlay-iframe boundary.
+ */
+export function isCreateText(msg: unknown): msg is CreateTextMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === CREATE_TEXT &&
+    typeof (msg as { x?: unknown }).x === 'number' &&
+    typeof (msg as { y?: unknown }).y === 'number'
+  );
+}
+
+/**
  * Phase 4 adds the per-tab badge + popup loop. REPORT_STATE is the content
  * script -> service worker snapshot the SW folds into its per-tab state Map: the
  * normalized page URL (the badge/DB key) and whether the overlay is currently on.
