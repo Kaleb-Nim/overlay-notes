@@ -957,6 +957,36 @@ export function OverlayApp() {
     // with any onChange-driven measure landing the same frame).
     scheduleUiRects();
 
+    // Quick 260705-sna — persisted toolbar position. overlay.html is a
+    // chrome-extension:// extension page, so `browser.storage.local` is
+    // DIRECTLY available (no postMessage channel). Apply the `toolbar-bottom`
+    // class on the iframe's own <html> (the hook the Task-1 CSS rules key on),
+    // then re-measure the UI rects: a class flip repositions the whole toolbar
+    // row but fires NO Excalidraw onChange, so the scheduleUiRects here is the
+    // ONLY re-measure trigger for the move (the hover hit-test must follow the
+    // repositioned chrome). Same on every subsequent storage.onChanged flip
+    // (written by the toolbar pill's move button, possibly in another tab).
+    function applyToolbarPosition(pos: unknown) {
+      document.documentElement.classList.toggle(
+        'toolbar-bottom',
+        pos === 'bottom',
+      );
+      scheduleUiRects();
+    }
+    void browser.storage.local.get('toolbarPosition').then((res) => {
+      applyToolbarPosition(res.toolbarPosition);
+    });
+    // Derive the listener type from the API itself (no fragile manual types).
+    const onToolbarPositionChanged: Parameters<
+      typeof browser.storage.onChanged.addListener
+    >[0] = (changes, area) => {
+      if (area !== 'local') return;
+      const change = changes.toolbarPosition;
+      if (!change) return;
+      applyToolbarPosition(change.newValue);
+    };
+    browser.storage.onChanged.addListener(onToolbarPositionChanged);
+
     // Handshake: tell the content script we are now listening so it (re)sends the
     // page key. The content script's single onMount URL_PUSH races this React
     // mount and is normally lost (this listener attaches after it fires), which
@@ -979,9 +1009,11 @@ export function OverlayApp() {
       window.removeEventListener('pointercancel', onPointerUp, true);
       window.removeEventListener('keyup', onKeyUp, true);
       // Quick 260705-sna — remove the UI-hover leave-detection + resize
-      // re-measure listeners (matching capture flags).
+      // re-measure listeners (matching capture flags) and the toolbar-position
+      // storage subscription.
       window.removeEventListener('pointermove', onUiPointerMove, true);
       window.removeEventListener('resize', onUiResize);
+      browser.storage.onChanged.removeListener(onToolbarPositionChanged);
       // Flush any pending save on unmount so the last strokes survive the
       // overlay being torn down.
       writePendingSave(currentKeyRef.current);

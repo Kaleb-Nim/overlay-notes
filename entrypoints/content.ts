@@ -785,8 +785,12 @@ export default defineContentScript({
             position: 'fixed',
             top: '12px',
             right: '12px',
-            // Widened to fit the ⌥⇧E hint + the pill's 2-state label.
-            width: '250px',
+            // Widened to fit the ⌥⇧E hint + the pill's 2-state label + the
+            // move-toolbar (⇅) button (quick 260705-sna). Kept as tight as the
+            // content allows: the iframe background is transparent but its
+            // pointerEvents is 'auto', so unused width would be a dead
+            // click-blocking strip.
+            width: '300px',
             height: '46px',
             border: '0',
             margin: '0',

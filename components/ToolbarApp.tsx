@@ -37,6 +37,18 @@ export function ToolbarApp() {
   // handshake below. A forged/malformed payload is rejected by isCaptureState.
   const [capturing, setCapturing] = useState(true);
 
+  // Quick 260705-sna — persisted Excalidraw-toolbar position ('top' default).
+  // toolbar.html is a chrome-extension:// extension page, so
+  // `browser.storage.local` is DIRECTLY available here (no postMessage channel,
+  // no content-script forwarding). The overlay iframe (OverlayApp) subscribes to
+  // the same key and applies the `toolbar-bottom` class; this component only
+  // owns the control + its label. `chrome.storage.local` is the mandated store
+  // for tiny settings flags (CLAUDE.md storage constraint) — it survives page
+  // reloads, new tabs, and browser restarts.
+  const [toolbarPosition, setToolbarPosition] = useState<'top' | 'bottom'>(
+    'top',
+  );
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       // WR-02 source check: only trust messages from our parent (the content
@@ -56,6 +68,34 @@ export function ToolbarApp() {
 
     return () => {
       window.removeEventListener('message', onMessage);
+    };
+  }, []);
+
+  // Quick 260705-sna — read the persisted toolbar position on mount and keep the
+  // label in sync with external writes (another tab's pill, or a future options
+  // page) via storage.onChanged. Listener removed on unmount.
+  useEffect(() => {
+    let cancelled = false;
+    void browser.storage.local.get('toolbarPosition').then((res) => {
+      if (!cancelled && res.toolbarPosition === 'bottom') {
+        setToolbarPosition('bottom');
+      }
+    });
+
+    // Derive the listener type from the API itself (no fragile manual types).
+    const onStorageChanged: Parameters<
+      typeof browser.storage.onChanged.addListener
+    >[0] = (changes, area) => {
+      if (area !== 'local') return;
+      const change = changes.toolbarPosition;
+      if (!change) return;
+      setToolbarPosition(change.newValue === 'bottom' ? 'bottom' : 'top');
+    };
+    browser.storage.onChanged.addListener(onStorageChanged);
+
+    return () => {
+      cancelled = true;
+      browser.storage.onChanged.removeListener(onStorageChanged);
     };
   }, []);
 
@@ -86,6 +126,21 @@ export function ToolbarApp() {
     window.parent.postMessage({ type: GRAB_TOGGLE }, '*');
   };
 
+  // Quick 260705-sna — flip + persist the Excalidraw-toolbar position. The
+  // storage write IS the whole action: OverlayApp's storage.onChanged listener
+  // applies the `toolbar-bottom` class (and re-measures the UI rects), and this
+  // component's own listener re-labels the button — no postMessage involved.
+  const handleMoveClick = () => {
+    void browser.storage.local.set({
+      toolbarPosition: toolbarPosition === 'bottom' ? 'top' : 'bottom',
+    });
+  };
+
+  const moveAriaLabel =
+    toolbarPosition === 'bottom'
+      ? 'Move Excalidraw toolbar to top'
+      : 'Move Excalidraw toolbar to bottom';
+
   // Single-hue (green) two-state palette (06-UI-SPEC Color). Capturing is the
   // saturated solid fill; click-through is the SAME green muted with a dashed
   // border — the dashed outline IS the click-through affordance signal. No grey
@@ -100,6 +155,10 @@ export function ToolbarApp() {
   const label = capturing ? 'Annotate' : 'Click-through';
 
   return (
+    // Quick 260705-sna — a compact flex row: the grab/release pill + the
+    // move-toolbar icon button. The iframe box (content.ts) was widened to fit
+    // both; unused width stays invisible (transparent background).
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
     <button
       type="button"
       onClick={handleClick}
@@ -156,5 +215,37 @@ export function ToolbarApp() {
         {shortcutHint}
       </kbd>
     </button>
+    {/* Quick 260705-sna — the move-toolbar control: same visual language as the
+        pill (rounded, subtle background) but compact/icon-only. Clicking it
+        writes the toggled `toolbarPosition` to browser.storage.local; the
+        overlay iframe reacts via storage.onChanged (class flip + rect
+        re-measure) and this button's label follows via its own listener. */}
+    <button
+      type="button"
+      onClick={handleMoveClick}
+      aria-label={moveAriaLabel}
+      title={moveAriaLabel}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '6px 10px',
+        borderRadius: 9999,
+        background: 'rgba(30, 41, 59, 0.75)',
+        border: '2px solid rgba(255, 255, 255, 0.35)',
+        color: '#ffffff',
+        fontFamily:
+          'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+        fontSize: 13,
+        fontWeight: 600,
+        lineHeight: 1,
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
+        cursor: 'pointer',
+        userSelect: 'none',
+      }}
+    >
+      <span aria-hidden="true">⇅</span>
+    </button>
+    </div>
   );
 }
