@@ -1,7 +1,7 @@
 ---
 phase: 05-smart-passthrough-shortcut
 verified: 2026-06-29T00:00:00Z
-status: human_needed
+status: passed
 score: 1/5 must-haves verified
 behavior_unverified: 4
 overrides_applied: 0
@@ -187,3 +187,13 @@ No gaps found. All phase artifacts exist, are substantive, and are fully wired. 
 
 _Verified: 2026-06-29T00:00:00Z_
 _Verifier: Claude (gsd-verifier)_
+
+## Acknowledged Gaps
+
+User approved Phase 5 on 2026-07-05 with the following acknowledged gaps, deferred to a future phase (see 05-UAT.md Gaps and todo "smart-passthrough UX modifications"):
+
+1. **idle-passthrough (SC1)** — harness FAIL: overlay pointerEvents does not settle to 'none' when idle (auto/none flapping observed; click+text-selection passed through but probe read 'auto' and wheel was captured).
+2. **capture-on-tool / capture-on-selection (SC2, partial)** — harness FAIL: idle-passthrough precondition never established (reachedIdle=false). no-flip-mid-drag and first-frame-grab PASS.
+3. **regrab-from-idle (SC3)** — harness FAIL: engine believed it was capturing, so the toolbar toggle switched to browse instead of re-grabbing (dead-end reproduced under harness conditions).
+
+browse-unchanged (SC4) and shortcut-hint (SC5) PASS. Human rows 5-8 approved by user.

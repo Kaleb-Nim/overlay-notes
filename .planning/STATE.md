@@ -4,17 +4,17 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 05
 current_phase_name: smart-passthrough-shortcut
-status: executing
-stopped_at: Phase 05 planned — 2 plans (smart-passthrough engine + toolbar hint/validation); plan-checker PASS
-last_updated: "2026-06-29T08:15:54.812Z"
-last_activity: 2026-06-29
-last_activity_desc: Phase 05 execution started
+status: phase_complete
+stopped_at: Phase 05 approved by user (UAT complete, 3 harness gaps acknowledged + deferred); milestone v1.0 ready to complete
+last_updated: "2026-07-05T03:54:34.241Z"
+last_activity: 2026-07-05
+last_activity_desc: Phase 05 UAT complete + user approval; gaps deferred to future phase
 progress:
   total_phases: 5
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 18
-  completed_plans: 16
-  percent: 80
+  completed_plans: 18
+  percent: 100
 ---
 
 # Project State
@@ -28,12 +28,12 @@ See: .planning/PROJECT.md (updated 2026-06-25)
 
 ## Current Position
 
-Phase: 05 (smart-passthrough-shortcut) — EXECUTING
-Plan: 1 of 2
-Status: Executing Phase 05
-Last activity: 2026-06-29 — Phase 05 execution started
+Phase: 05 (smart-passthrough-shortcut) — COMPLETE (user-approved with acknowledged gaps)
+Plan: 2 of 2 complete
+Status: Milestone v1.0 ready to complete
+Last activity: 2026-07-05 — Phase 05 UAT complete, user approved
 
-Progress: [████████░░] 80% (4/5 phases complete)
+Progress: [██████████] 100% (5/5 phases complete)
 
 ## Performance Metrics
 
@@ -86,7 +86,8 @@ Items acknowledged and carried forward from previous milestone close:
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| *(none)* | | | |
+| UX | Smart-passthrough UX consideration modifications (user-requested) + fix 3 acknowledged harness gaps: idle-passthrough not settling to 'none' (SC1), capture-on-tool/selection precondition (SC2), regrab-from-idle dead-end (SC3) — see 05-UAT.md Gaps | deferred to future phase | 2026-07-05 |
+| UAT | Phase 04 human-verify rows: MV3 popup UAT + real-SPA badge re-key (04-VERIFICATION.md) | open | 2026-06-29 |
 
 ## Session Continuity
 
