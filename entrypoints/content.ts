@@ -4,18 +4,22 @@ import {
   FORCE_IDLE,
   isCaptureIntent,
   isClearPage,
+  isElementBounds,
   isGrabToggle,
   isNotesChanged,
   isOverlayReady,
   isReleaseGrab,
   isToggleOverlay,
+  isWheelForward,
   REPORT_STATE,
   SCROLL_SYNC,
+  SELECT_ELEMENT,
   URL_PUSH,
   type CaptureStateMessage,
   type ForceIdleMessage,
   type ReportStateMessage,
   type ScrollSyncMessage,
+  type SelectElementMessage,
   type UrlPushMessage,
 } from '@/components/messages';
 import { normalizeUrl } from '@/lib/normalizeUrl';
@@ -127,6 +131,32 @@ export default defineContentScript({
     // we change the INPUTS (clear grabLatch, and FORCE_IDLE the tool so the iframe
     // re-derives wantsCapture=false).
     const capturing = () => wantsCapture || grabLatch;
+
+    // Phase 6 (D1b) — WHEEL FORWARDING accumulator. While the overlay is
+    // capturing, the iframe intercepts wheel events (so Excalidraw doesn't
+    // pan/zoom the canvas off the page) and forwards raw pixel deltas as
+    // WHEEL_FORWARD; the content script accumulates them and enacts ONE
+    // `window.scrollBy` per animation frame (rAF-coalesced, mirroring sendScroll
+    // but ACCUMULATING deltas since wheel deltas are cumulative, not absolute).
+    // The host scroll then loops back through sendScroll -> SCROLL_SYNC so
+    // drawings track. `wheelRafId` is the pending frame id (0 = none scheduled).
+    let wheelAccX = 0;
+    let wheelAccY = 0;
+    let wheelRafId = 0;
+
+    // Phase 6 (D3 §3) — the element-bounds cache for the dblclick hit-test. The
+    // overlay iframe (the only context that sees Excalidraw's elements) pushes
+    // each non-deleted element's document-space AABB as ELEMENT_BOUNDS on every
+    // scene change; the content script caches it here. Element x/y are document
+    // coords (the viewport lock pins scene origin to document origin), so the
+    // dblclick hit-test compares directly against page-space click coords. The
+    // array-length cap (ELEMENT_BOUNDS_MAX) is enforced by isElementBounds.
+    let boundsCache: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+
+    // Symmetric slop (px, in document space) applied to every side of a cached
+    // element's AABB in the dblclick hit-test, so a near-miss on a thin stroke
+    // still grabs it.
+    const HIT_PAD = 6;
 
     // Compute the normalized HOST-page key and post it to the overlay iframe.
     //
@@ -273,6 +303,37 @@ export default defineContentScript({
       }
     }
 
+    // Phase 6 (D3 §3) — capture-phase dblclick-to-grab on the HOST document. When
+    // the overlay is click-through, a double-click reaches the host page (the
+    // overlay iframe is pointerEvents:'none'); if it lands inside a cached drawing's
+    // bounds we GRAB the canvas and select that element so an existing drawing can
+    // always be re-edited with no dead-end (SC3). Returns early when already
+    // capturing (the overlay iframe would have received the event itself). Coords
+    // are converted client->document (add scrollX/scrollY) to match the cached
+    // document-space bounds. We deliberately do NOT preventDefault/stopPropagation
+    // (the accepted D3 caveat — the first click of the double-click still reaches
+    // the page; a hostile synthesized dblclick can at worst self-grab THIS page's
+    // own overlay, view-state only — T-06-05, accepted).
+    function onDblClick(e: MouseEvent) {
+      if (capturing()) return;
+      const docX = e.clientX + window.scrollX;
+      const docY = e.clientY + window.scrollY;
+      const hit = boundsCache.find(
+        (b) =>
+          docX >= b.x - HIT_PAD &&
+          docX <= b.x + b.w + HIT_PAD &&
+          docY >= b.y - HIT_PAD &&
+          docY <= b.y + b.h + HIT_PAD,
+      );
+      if (!hit) return;
+      grabLatch = true;
+      applyCapture();
+      currentIframe?.contentWindow?.postMessage(
+        { type: SELECT_ELEMENT, id: hit.id } satisfies SelectElementMessage,
+        '*',
+      );
+    }
+
     // Detect host-page route changes that fire no native event. Monkeypatch
     // history.pushState/replaceState so each call runs the original then `cb`,
     // and listen for popstate/hashchange. Returns a teardown that restores the
@@ -326,6 +387,14 @@ export default defineContentScript({
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onModeKeydown, true);
+        // Phase 6 (D3 §3 / D1b) — tear down the dblclick hit-test listener and the
+        // wheel-forward accumulator so no listener/rAF leaks across on/off cycles.
+        document.removeEventListener('dblclick', onDblClick, true);
+        cancelAnimationFrame(wheelRafId);
+        wheelRafId = 0;
+        wheelAccX = 0;
+        wheelAccY = 0;
+        boundsCache = [];
         cancelAnimationFrame(rafId);
         rafId = 0;
         // Phase 6 — reset the derived-capture inputs so the next overlay-on starts
@@ -400,6 +469,37 @@ export default defineContentScript({
           // Require the overlay source explicitly, then relay to the SW so it
           // re-asserts the badge for this tab.
           void browser.runtime.sendMessage(event.data);
+        } else if (
+          isWheelForward(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Phase 6 (D1b) — forwarded wheel deltas from the overlay iframe (only).
+          // ACCUMULATE and enact ONE window.scrollBy per animation frame (the DoS
+          // bound, T-06-04: even a flood collapses to one scroll/frame; only the
+          // overlay iframe can feed it via the source gate). Chromium wheel deltaMode
+          // is 0 (pixels), so deltas are used raw — no conversion. The resulting host
+          // scroll loops back through sendScroll -> SCROLL_SYNC so drawings track.
+          wheelAccX += event.data.dx;
+          wheelAccY += event.data.dy;
+          if (!wheelRafId) {
+            wheelRafId = requestAnimationFrame(() => {
+              wheelRafId = 0;
+              const x = wheelAccX;
+              const y = wheelAccY;
+              wheelAccX = 0;
+              wheelAccY = 0;
+              window.scrollBy(x, y);
+            });
+          }
+        } else if (
+          isElementBounds(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Phase 6 (D3 §3) — replace the bounds cache used by the dblclick
+          // hit-test. Only the overlay iframe emits it; isElementBounds already
+          // enforced the length cap + per-item validation (T-06-01). Nothing else
+          // writes boundsCache.
+          boundsCache = event.data.bounds;
         }
       };
       stopIframeMessages?.();
@@ -439,6 +539,9 @@ export default defineContentScript({
           window.addEventListener('scroll', onScroll, { passive: true });
           window.addEventListener('resize', onResize, { passive: true });
           document.addEventListener('keydown', onModeKeydown, true);
+          // Phase 6 (D3 §3) — capture-phase dblclick hit-test on the host document,
+          // so a double-click on an existing drawing while click-through grabs it.
+          document.addEventListener('dblclick', onDblClick, true);
           sendScroll();
           applyCapture();
 
