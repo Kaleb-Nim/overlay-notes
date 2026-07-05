@@ -29,12 +29,13 @@ Headed Playwright run against the freshly-built `.output/chrome-mv3` (Plans 02/0
 | scroll-fidelity | 06-UAT gap — on a `scroll-behavior:smooth` page, forwarded wheel of total D moves the host `>=90%` of D (no attenuation) | PASS |
 | hotkey-from-idle | fix-cycle 2 Item 1 — overlay ON + idle: a tool hotkey on the HOST page engages capture; the same key into a host `<input>` is ignored (no capture; key typed) | PASS |
 | dblclick-text | fix-cycle 2 Item 2 — dblclick an empty non-interactive host area opens the Excalidraw text editor + committed text adds a scene element; a dblclick on a host link passes through (no grab; navigates) | PASS |
+| hotkey-after-release-cycle | fix-cycle 3 — grab→draw→release via the toolbar PILL (traps keyboard focus in the toolbar iframe)→ a tool hotkey pressed WITHOUT re-focusing the host still engages capture AND the armed tool receives a subsequent drag (new element) | PASS |
 
 Run: `bunx wxt prepare && bun run compile && bun run build` then
 `PLAYWRIGHT_PATH=$HOME/.claude/node_modules/playwright node .claude/skills/chrome-extension-dev/scripts/smart-passthrough-validate.cjs "$(pwd)/.output/chrome-mv3" all`
 
 `bun run compile` exits 0 (whole-project typecheck green — the Plans 01–04 integration gate).
-Full headed matrix is **13/13 PASS** after fix-cycle 2 (the two new rows below).
+Full headed matrix is **14/14 PASS** after fix-cycle 3 (the three fix-cycle rows below).
 
 ---
 
@@ -88,6 +89,40 @@ Full headed matrix is **13/13 PASS** after fix-cycle 2 (the two new rows below).
   key into a focused host `<input>` is ignored. Verified headed: `peAfterHotkey='auto'`,
   input key ignored (`'none'`, key typed into the field).
 - **Fix commits:** `e470930` (message contract) · `17bf0bb` (implementation) · `6507d19` (scenario).
+
+#### Gap 2 re-opened then closed (fix-cycle 3) — first fix was incomplete for the real focus state
+
+- **Reported (verbatim):** "The hotkey only worked in click-through mode when it was initially in
+  annotate mode and when I scrolled away and I don't click the screen. After I click the screen
+  and move, the hotkey doesn't work."
+- **Why the first fix (17bf0bb) was incomplete:** the `hotkey-from-idle` guard only covered a
+  FRESH overlay whose keyboard focus was still on the host (or in the canvas), so it passed
+  vacuously. It never exercised the state the user is actually in: after grabbing, drawing, and
+  **releasing via the toolbar pill**.
+- **Real root cause (pinpointed empirically with a two-sided state trace + a `document.activeElement`
+  probe):** the tool-hotkey forwarder lives ONLY on the host `document`, and Excalidraw handles keys
+  ONLY when the OVERLAY iframe has focus. Clicking the toolbar **pill** (the primary grab/release
+  control) gives its `<button>` DOM focus, so `document.activeElement` becomes the **TOOLBAR iframe**
+  — a THIRD keyboard-focus context that neither handler covers. A tool hotkey pressed there is
+  silently dropped (the content-side forwarder never even fires — its trace was empty). That is
+  exactly "after I click [the pill], the hotkey doesn't work"; it "worked when I don't click" because
+  focus was still in the canvas, where Excalidraw handles keys natively. The activeElement trace was
+  conclusive: `OVERLAY (idle) → TOOLBAR (grab pill) → OVERLAY (draw) → TOOLBAR (release pill)`.
+- **Fix:** (1) `entrypoints/content.ts` `handleGrabToggle` now blurs the toolbar iframe when it holds
+  keyboard focus after a grab/release, returning focus to the host document where `onToolHotkey`
+  fires (guarded to the pill-click path so a canvas/host Alt+Shift+E never yanks focus off the
+  canvas). (2) `components/OverlayApp.tsx` TOOL_HOTKEY enactor now engages capture deterministically:
+  `setActiveTool` does not synchronously fire `onChange`, so the prior bare reassert re-posted the
+  STALE idle intent and capture only engaged if the async onChange happened to land its `{true}`
+  after — a fragile race. The enactor now sets `lastWantsCaptureRef` to the armed tool's derived
+  intent (any non-selection tool captures) and reasserts un-gated, so the correct `CAPTURE_INTENT`
+  posts immediately.
+- **Regression guard:** New permanent `hotkey-after-release-cycle` scenario — grab → draw + stay
+  capturing → release via the toolbar pill → tool hotkey WITHOUT re-focusing the host must engage
+  capture AND the armed tool must draw a new element. Verified **RED** against the pre-fix build
+  (`activeIsToolbar=true`, `engaged=false`, `drewNewElement=false`) and **GREEN** after the fix
+  (`activeIsToolbar=false`, `engaged=true`, `drewNewElement=true`). Full matrix now **14/14 PASS**.
+- **Fix commits:** `0414c91` (production fix) · `2fc381d` (regression scenario).
 
 ### Addition (user-requested, in-phase) — double-click empty area creates text
 
@@ -163,6 +198,10 @@ On a long scrollable article (e.g. an MDN or arXiv page):
 
 - [ ] The tool arms and the overlay starts capturing **immediately** (no grab needed first).
 - [ ] Pressing a tool hotkey while typing in a page input/textarea does **not** hijack the key.
+
+5b. (fix-cycle 3) Grab the canvas (click the pill), draw a note, then **release by clicking the pill** again. Without clicking anywhere else, press a tool hotkey (`r`/`o`/…).
+
+- [ ] The tool arms and capturing engages — the hotkey works **even right after clicking the pill** (no longer dead once you've "clicked the screen").
 
 6. (fix-cycle 2, Item 2) Double-click an empty area of the page (no link/button there).
 
