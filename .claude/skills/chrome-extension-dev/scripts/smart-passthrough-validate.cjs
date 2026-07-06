@@ -485,10 +485,13 @@ async function captureOnToolRow() {
   finally { if (env) await env.ctx.close().catch(() => {}); }
 }
 
-// capture-on-selection (SC2/SC3 + dblclick-grab): grab -> draw -> release to idle ->
-// DOUBLE-CLICK the ink bbox center -> assert 'auto' (the content-script dblclick hit-test
-// grabs + SELECT_ELEMENTs the drawing) AND a subsequent Escape returns to 'none' (proving
-// the element was actually selected). This doubles as the dblclick-grab test.
+// capture-on-selection (SC2/SC3 + dblclick-grab + WR-04 no-flicker): grab -> draw ->
+// release to idle -> DOUBLE-CLICK the ink bbox center -> assert 'auto' (the content-script
+// dblclick hit-test grabs + SELECT_ELEMENTs the drawing) AND a subsequent Escape returns to
+// 'none' (proving the element was actually selected). This doubles as the dblclick-grab
+// test. Fix-cycle 5 also folds in the WR-04 regression guard: with the element selected,
+// pressing a selection hotkey (`1`/`v`) must NOT transiently flip the overlay to 'none'
+// (MutationObserver on the iframe style attr records every pointerEvents write).
 async function captureOnSelectionRow() {
   let env;
   try {
@@ -507,6 +510,40 @@ async function captureOnSelectionRow() {
       await page.mouse.dblclick(ink.cx, ink.cy).catch(() => {});
       await page.waitForTimeout(300);
       const peSelected = await waitPointerEvents(page, 'auto') ? 'auto' : await pointerEventsOf(page);
+      // WR-04 regression guard (fix-cycle 5). With an element SELECTED via the dblclick
+      // path (host keeps keyboard focus; capture is DERIVED from hasSelection, NOT the
+      // grabLatch — so nothing masks a wrong intent), press a selection-mapped hotkey
+      // (`1`/`v`). The content script forwards TOOL_HOTKEY{selection}. Pre-fix the
+      // enactor force-set lastWantsCaptureRef = (tool !== 'selection') === false and
+      // posted a WRONG CAPTURE_INTENT{false}, flipping the overlay to
+      // pointerEvents:'none' for the same tick (self-correcting auto->none->auto
+      // flicker the verifier traced, or sticky 'none' when no corrective onChange
+      // fires). Post-fix the intent is DERIVED from live appState (still hasSelection)
+      // so it stays true — NO 'none' write at all. A MutationObserver on the overlay
+      // iframe's `style` attribute records EVERY pointerEvents write (each assignment is
+      // its own MutationRecord delivered synchronously in a microtask), so a transient
+      // 'none' cannot slip between polls — this is deterministic, not timing-raced.
+      await page.evaluate((sel) => {
+        const ifr = document.querySelector(sel);
+        window.__wr04 = { ok: !!ifr, seen: [] };
+        if (!ifr) return;
+        window.__wr04mo = new MutationObserver((records) => {
+          for (const r of records) {
+            if (r.attributeName === 'style')
+              window.__wr04.seen.push(ifr.style.pointerEvents || '');
+          }
+        });
+        window.__wr04mo.observe(ifr, { attributes: true, attributeFilter: ['style'] });
+      }, OVERLAY_SEL);
+      await page.keyboard.press('1'); // selection hotkey — the WR-04 trigger
+      await page.waitForTimeout(400);
+      const wr04 = await page.evaluate(() => {
+        if (window.__wr04mo) window.__wr04mo.disconnect();
+        return window.__wr04 || { ok: false, seen: [] };
+      });
+      const wr04TransientNone = (wr04.seen || []).includes('none');
+      const peAfterSelHotkey = await pointerEventsOf(page);
+      const wr04NoFlicker = !wr04TransientNone && peAfterSelHotkey === 'auto';
       // Deselect via the deterministic empty-canvas-click path -> should return to
       // idle-passthrough, which PROVES the dblclick actually SELECTED the element (had it
       // only set the grab latch with nothing selected, an empty click would idle it too —
@@ -517,6 +554,11 @@ async function captureOnSelectionRow() {
         url: TEST_URL, reachedIdle: idle, pointerEventsInIdle: peIdle,
         dblclickAt: { x: ink.cx, y: ink.cy },
         pointerEventsSelected: peSelected, capturedOnSelection: peSelected === 'auto',
+        // WR-04 guard evidence: the pointerEvents values the MutationObserver saw while
+        // the selection hotkey was pressed, whether a transient 'none' appeared, and the
+        // resting value after. wr04NoFlicker gates the row (see printMatrix).
+        wr04Seen: wr04.seen, wr04TransientNone, pointerEventsAfterSelHotkey: peAfterSelHotkey,
+        wr04NoFlicker,
         backToIdleAfterDeselect: backToIdle, pointerEventsAfterDeselect: peAfterDeselect,
         consoleErrorCount: (sink.consoleErrors || []).length,
       };
@@ -1193,7 +1235,10 @@ function printMatrix() {
     'fresh-clickthrough (D2)': fc.freshOverlayIsClickThrough,
     'idle-passthrough (SC1)': idlePass,
     'capture-on-tool (SC2)': ct.capturedOnTool,
-    'capture-on-selection (SC2/SC3 dblclick-grab)': cs.capturedOnSelection && cs.backToIdleAfterDeselect,
+    // WR-04 (fix-cycle 5) no-flicker guard folded in: `!== false` keeps legacy aggregate
+    // JSON (without the field) from FAILing while a real flicker (wr04NoFlicker===false) fails the row.
+    'capture-on-selection (SC2/SC3 dblclick-grab + WR-04 no-flicker on selection hotkey)':
+      cs.capturedOnSelection && cs.backToIdleAfterDeselect && cs.wr04NoFlicker !== false,
     'no-flip-mid-drag (Pitfall 1)': nf.heldCaptureMidDrag,
     'regrab-from-idle (SC3, no dead-end)': rg.regrabbedToAuto && rg.captureSustainedOnSelect && rg.releasedToNone,
     'shortcut-hint (MODE-05 copy + no browse-grey)': sh.pass,

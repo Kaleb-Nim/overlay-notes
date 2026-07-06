@@ -1,7 +1,8 @@
 ---
 phase: 06-seamless-always-on-annotate
 verified: 2026-07-06T20:00:00Z
-status: human_needed
+status: passed
+resolution: "Developer opted to FIX BOTH residuals (WR-04 + WR-07) rather than accept as tracked debt; fix landed as d79bd47 and the full headed matrix re-passed 15/15 (WR-04 no-flicker guard folded into capture-on-selection). Item 3 folded-todo deletion committed as 615c531. All three human_verification items resolved."
 score: 5/5 must-haves verified
 behavior_unverified: 0
 overrides_applied: 0
@@ -9,20 +10,31 @@ human_verification:
   - test: "TOOL_HOTKEY-while-selected capture flicker (code review WR-04, phase-6-introduced)"
     expected: "Decide whether the same-tick auto->none->auto pointerEvents flicker (confirmed via MutationObserver trace) needs hardening now or can ship as-is."
     why_human: "Behaviorally confirmed non-blocking (self-corrects within the same tick, no dead-end, no dropped click) but is a real logic bug in the derived-capture enactor (lastWantsCaptureRef forced from the hotkey tool name instead of live appState) that could regress under different Excalidraw internal timing. Severity/priority judgment, not a pass/fail fact."
+    resolution: "RESOLVED (fix commit d79bd47). Developer chose to harden now. OverlayApp TOOL_HOTKEY enactor now derives lastWantsCaptureRef from live Excalidraw appState (deriveWantsCapture(getAppState())) after setActiveTool, ORed with the freshly-armed tool — the posted intent always matches reality, no wrong CAPTURE_INTENT{false}. Regression guard folded into the capture-on-selection harness scenario (MutationObserver on the overlay iframe style attribute asserts no transient pointerEvents 'none' when a selection hotkey is pressed while an element is dblclick-selected): RED against the reverted build, GREEN post-fix (wr04Seen=[]), stable across repeated runs. Full matrix 15/15."
   - test: "ToolbarApp initial `capturing` state (code review WR-07, phase-6-introduced)"
     expected: "Decide whether to flip `useState(true)` to `useState(false)` in components/ToolbarApp.tsx (one-line fix) now or defer."
     why_human: "Confirmed by code reading: a fresh overlay is actually click-through (pointerEvents:'none', verified true) but the pill's initial React state defaults to `capturing=true`, so it first paints solid-green 'Annotate' until the OVERLAY_READY -> CAPTURE_STATE round trip lands. Purely cosmetic/transient (did not reproduce a visible mis-paint window with 15ms sampling starting ~1s post-toggle, consistent with a very a brief mismatch), but it is a real state-vs-reality contradiction at the exact moment (fresh overlay) the roadmap's 'always visually obvious' intent cares about most."
+    resolution: "RESOLVED (fix commit d79bd47). Developer chose to fix now. ToolbarApp initial state flipped useState(true) -> useState(false) to match the D2 click-through-at-mount default; comment corrected. No wrong solid-green 'Annotate' flash before the first CAPTURE_STATE lands."
   - test: "Folded todo cleanup (.planning/todos/pending/2026-07-05-smart-passthrough-ux-modifications.md)"
     expected: "Plan 06-05's own <done> criterion says: 'on approval the folded todo is deleted.' 06-UAT.md records developer approval (2026-07-06) but the file still exists on disk uncommitted-for-deletion."
     why_human: "Bookkeeping only — the SC1/SC2/SC3 items the todo tracked are independently verified closed by the automated matrix + human UAT above. Not a functional gap; flagging so the phase-close cleanup step isn't silently skipped."
+    resolution: "RESOLVED. Folded-todo deletion committed separately by the orchestrator as 615c531 (docs(06-05): commit folded SC1/SC2/SC3 todo deletion — UAT-approved closure)."
 ---
 
 # Phase 6: Seamless Always-On Annotate — Verification Report
 
 **Phase Goal:** The overlay has exactly one interaction mode — always-on click-through annotate — so the user can draw, click away, use and scroll the page, and draw again with zero mode toggling, and drawings never move independently of the page because the Excalidraw canvas can no longer pan or zoom on its own.
 **Verified:** 2026-07-06T20:00:00Z
-**Status:** human_needed
+**Status:** passed (residuals resolved 2026-07-06 — see Resolution below)
 **Re-verification:** No — initial verification
+
+> **Resolution (2026-07-06):** The developer opted to **fix both** phase-6-introduced residuals
+> (WR-04 + WR-07) rather than accept them as tracked debt. Both fixes landed in commit `d79bd47`,
+> the full headed validation matrix re-passed **15/15** (the WR-04 no-flicker guard is now folded
+> into the `capture-on-selection` scenario — RED against the reverted build, GREEN post-fix), and
+> `bun run compile` + `bun run build` are green. The administrative item 3 (folded-todo deletion)
+> was committed separately as `615c531`. All three `human_verification` items are resolved; status
+> flips `human_needed` → `passed`.
 
 ## Methodology note
 
@@ -129,23 +141,26 @@ Pre-existing/out-of-scope note (not a phase-6 gap, surfaced for completeness): `
 
 ### Human Verification Required
 
-#### 1. TOOL_HOTKEY-while-selected capture flicker (WR-04, phase-6-introduced)
+#### 1. TOOL_HOTKEY-while-selected capture flicker (WR-04, phase-6-introduced) — RESOLVED (d79bd47)
 
 **Test:** Grab an existing drawing via double-click (keeps keyboard focus on the host document), then press `1` or `v` (both map to the Selection tool) without clicking anywhere else.
 **Expected:** Decide whether the confirmed same-tick `pointerEvents: auto->none->auto` flicker (traced via MutationObserver, not merely inferred) needs the reviewer's proposed hardening (derive `lastWantsCaptureRef` from live `appState.selectedElementIds` instead of the pressed tool's name) before shipping, or is acceptable as transient/self-correcting.
 **Why human:** This verifier confirmed the flicker is real but self-corrects within the same tick with no observed dropped click or stuck state — a severity/priority call, not a pass/fail fact.
+**Resolution (2026-07-06, developer chose to fix now):** `components/OverlayApp.tsx` TOOL_HOTKEY enactor now derives `lastWantsCaptureRef` from the live Excalidraw `appState` (`deriveWantsCapture(apiRef.current.getAppState())`) after `setActiveTool`, ORed with the freshly-armed tool — so a selection hotkey pressed while an element is selected posts the correct `CAPTURE_INTENT{true}`, not the wrong `{false}`. The flicker is now guarded automatically: the WR-04 assertion is folded into the `capture-on-selection` harness scenario (MutationObserver on the overlay iframe `style` attribute asserts NO transient `'none'`). Verified **RED** against a temporarily-reverted build (`wr04TransientNone=true`), **GREEN** post-fix (`wr04Seen=[]`, no style writes), stable across repeated runs. Full matrix **15/15 PASS**. Commit `d79bd47`.
 
-#### 2. ToolbarApp initial `capturing` state (WR-07, phase-6-introduced)
+#### 2. ToolbarApp initial `capturing` state (WR-07, phase-6-introduced) — RESOLVED (d79bd47)
 
 **Test:** Load a fresh overlay and observe the toolbar pill's very first paint.
 **Expected:** Decide whether to change `useState(true)` to `useState(false)` in `components/ToolbarApp.tsx` (matching the actual D2 click-through-at-mount default) now or defer as low-priority cosmetic debt.
 **Why human:** Confirmed as a real code defect by direct reading; this verifier's 15ms-interval sampling (starting ~1s post-toggle) did not catch a visible mismatch window, so real-world impact is likely a sub-100ms flash — a priority call for the developer.
+**Resolution (2026-07-06, developer chose to fix now):** `components/ToolbarApp.tsx` initial state flipped `useState(true)` → `useState(false)` to match the D2 click-through-at-mount default; the stale comment was corrected. The pill no longer first-paints a wrong solid-green "Annotate" before the `OVERLAY_READY → CAPTURE_STATE` round trip lands. Commit `d79bd47`.
 
-#### 3. Folded todo cleanup
+#### 3. Folded todo cleanup — RESOLVED (615c531)
 
 **Test:** Check whether `.planning/todos/pending/2026-07-05-smart-passthrough-ux-modifications.md` should be deleted now that `06-UAT.md` records developer approval (2026-07-06).
 **Expected:** Per Plan 06-05's own `<done>` criterion, the folded todo is deleted on approval. It still exists on disk.
 **Why human:** Pure bookkeeping — the SC1/SC2/SC3 items it tracked are independently verified closed above — but the deletion step wasn't executed, and per the write-guard for this verification session, this verifier must not modify files other than this report.
+**Resolution (2026-07-06):** The folded-todo deletion was committed separately by the orchestrator as `615c531` (`docs(06-05): commit folded SC1/SC2/SC3 todo deletion — UAT-approved closure`).
 
 ### Gaps Summary
 

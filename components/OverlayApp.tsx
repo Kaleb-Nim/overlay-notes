@@ -735,19 +735,27 @@ export function OverlayApp() {
             type: event.data.tool,
           } as SetActiveToolArg);
           focusCanvas();
-          // Phase 6 (fix-cycle 3) — engage capture DETERMINISTICALLY, not via the
-          // stale reassert. `setActiveTool` does NOT synchronously fire `onChange`
+          // Phase 6 (fix-cycle 5, WR-04) — engage capture DETERMINISTICALLY, and
+          // DERIVE the intent from live appState instead of ASSUMING it from the
+          // pressed tool name. `setActiveTool` does NOT synchronously fire `onChange`
           // (verified: `getAppState().activeTool` still reads the OLD tool right after
           // the call), so a bare `reassertCaptureIntent()` here re-posts the PRE-arm
-          // idle value (`lastWantsCaptureRef` is still false) — capture then only
-          // engages if the async onChange happens to fire AND land its {true} after
-          // this post. That ordering is fragile. Since the forwarder only fires while
-          // click-through (nothing selected, no interaction), the armed tool alone
-          // decides the intent: any non-selection tool captures. Set
-          // `lastWantsCaptureRef` to that derived value and re-assert un-gated so the
-          // correct CAPTURE_INTENT is posted immediately; the follow-up onChange then
-          // agrees (its change-gate sees no flip) instead of racing this post.
-          lastWantsCaptureRef.current = event.data.tool !== 'selection';
+          // idle value — fragile. The earlier fix hardcoded `tool !== 'selection'`, but
+          // fix-cycle 4 removed the forwarder's `!capturing()` gate (content.ts), so a
+          // TOOL_HOTKEY can now arrive WHILE an element is selected (post-pill-grab /
+          // post-dblclick SELECT_ELEMENT). Pressing `v`/`1` (selection) there would post
+          // a WRONG CAPTURE_INTENT{false} while the live selection still demands capture
+          // — the same-tick pointerEvents flicker the verifier traced. Read the live
+          // appState (which already reflects the still-present selection / mid-
+          // interaction even though `activeTool` lags one tick) and OR it with the
+          // freshly-armed tool (whose non-selection value is not yet visible in
+          // appState). The posted intent then always matches reality; the follow-up
+          // onChange agrees (its change-gate sees no flip) instead of racing this post.
+          const armedAppState = apiRef.current?.getAppState();
+          lastWantsCaptureRef.current = armedAppState
+            ? deriveWantsCapture(armedAppState as ChangeAppState) ||
+              event.data.tool !== 'selection'
+            : event.data.tool !== 'selection';
           reassertCaptureIntent();
         }
         return;

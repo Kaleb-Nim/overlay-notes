@@ -275,6 +275,30 @@ Two more items surfaced during the step-3 (seamless-loop) human-verify.
 - The three `06-UAT.md` human-verify rows remain **PENDING** — the human re-verifies the
   seamless-loop step (now including the click-Annotate → hotkey case, step 5c) on the rebuild.
 
+### Fix-cycle-5 addendum — verification residuals WR-04 + WR-07 (developer opted "fix both now")
+
+- **Trigger:** `06-VERIFICATION.md` resolved to `human_needed` on two phase-6-introduced residual
+  defects from `06-REVIEW.md` (both behaviorally confirmed non-blocking by the verifier, routed to a
+  developer severity call). The developer chose to fix both.
+- **WR-04 (`components/OverlayApp.tsx`, TOOL_HOTKEY enactor):** the enactor asserted
+  `lastWantsCaptureRef = tool !== 'selection'` from the pressed tool name alone. After fix-cycle 4
+  removed the forwarder's `!capturing()` gate, a selection hotkey (`v`/`1`) pressed while an element
+  is dblclick-selected posted a wrong `CAPTURE_INTENT{false}`, flipping the overlay to
+  `pointerEvents:'none'` for the same tick (self-correcting `auto→none→auto` flicker). **Fix:** derive
+  the intent from the live Excalidraw `appState` (`deriveWantsCapture(getAppState())`) after
+  `setActiveTool`, ORed with the freshly-armed tool — the posted intent now always matches reality.
+- **WR-07 (`components/ToolbarApp.tsx`):** initial `useState(true)` ("Annotate") contradicted the D2
+  click-through-at-mount default. **Fix:** `useState(false)` + comment corrected to the D2 default.
+- **Regression guard:** the WR-04 flicker is folded into the existing `capture-on-selection` scenario
+  (not `hotkey-while-capturing` — that path's grabLatch masks the derived-intent flicker). A
+  `MutationObserver` on the overlay iframe's `style` attribute records every `pointerEvents` write, so
+  a transient `'none'` cannot slip between polls — deterministic, not timing-raced. Verified **RED**
+  against a temporarily-reverted build (`wr04TransientNone=true`, `wr04NoFlicker=false`) and **GREEN**
+  post-fix (`wr04Seen=[]`, no style writes at all), stable across repeated runs.
+- **Result:** full headed matrix **15/15 PASS** (with the WR-04 guard folded in); `bun run compile` +
+  `bun run build` green. Item 3 (folded-todo deletion) was already committed separately as `615c531`.
+- **Commit:** `d79bd47` (WR-04 + WR-07 code fix + harness guard).
+
 ## Next Phase Readiness
 - The phase's automated acceptance gate is green (11/11 + whole-project typecheck + build). The single-mode + canvas-lock rebuild across Plans 02/03/04 is proven end-to-end against a real headed Chromium.
 - Remaining before phase close: the three human-verify rows in `06-UAT.md` and (on approval) deletion of the folded todo.

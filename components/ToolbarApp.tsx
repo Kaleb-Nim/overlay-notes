@@ -31,11 +31,15 @@ import {
  * window.parent` (WR-02) AND the isCaptureState payload guard before repainting.
  */
 export function ToolbarApp() {
-  // Single capture-state mirror, initialized to `true` (capturing) to match the
-  // content-script default when the overlay turns on. The authoritative value
-  // arrives via CAPTURE_STATE once the content script answers the OVERLAY_READY
-  // handshake below. A forged/malformed payload is rejected by isCaptureState.
-  const [capturing, setCapturing] = useState(true);
+  // Single capture-state mirror, initialized to `false` (click-through) to match
+  // the Phase-6 / D2 default: a fresh overlay mounts click-through
+  // (`pointerEvents:'none'`, wantsCapture=false, grabLatch=false → capturing()===
+  // false, content.ts onMount) — NOT capturing. Starting at `true` first-painted a
+  // wrong solid-green "Annotate" pill until the OVERLAY_READY→CAPTURE_STATE round
+  // trip landed (WR-07). The authoritative value still arrives via CAPTURE_STATE
+  // once the content script answers the OVERLAY_READY handshake below; a
+  // forged/malformed payload is rejected by isCaptureState.
+  const [capturing, setCapturing] = useState(false);
 
   // Quick 260705-sna — persisted Excalidraw-toolbar position ('top' default).
   // toolbar.html is a chrome-extension:// extension page, so
