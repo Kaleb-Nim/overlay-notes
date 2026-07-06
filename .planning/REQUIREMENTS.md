@@ -19,7 +19,7 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 - [ ] **MODE-03**: In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page
 - [ ] **MODE-04**: In annotate mode, when the Selection tool is active and no element is selected, the overlay is click-through so the user can use the page normally; capture resumes automatically when a drawing tool is active or an element is selected, and the user can re-grab the canvas to edit existing drawings (post-v1.0)
 - [ ] **MODE-05**: The annotate↔browse keyboard shortcut is discoverable from the toolbar control — shown alongside the Annotate/Browse label, rendered platform-aware (post-v1.0)
-- [ ] **MODE-06**: The overlay has a single always-on annotate experience — no annotate/browse mode toggle anywhere; click-through is the resting state, the overlay captures input automatically exactly while a drawing tool is active or an element is selected/being edited, and existing drawings can always be re-grabbed for editing with no dead-end (supersedes the MODE-01 toggle) (post-v1.0)
+- [x] **MODE-06**: The overlay has a single always-on annotate experience — no annotate/browse mode toggle anywhere; click-through is the resting state, the overlay captures input automatically exactly while a drawing tool is active or an element is selected/being edited, and existing drawings can always be re-grabbed for editing with no dead-end (supersedes the MODE-01 toggle) (post-v1.0)
 
 ### Sketch tools
 
@@ -30,7 +30,7 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 - [ ] **ANCH-01**: Drawings are anchored to the page document so they scroll with the content (a sketch beside a paragraph stays beside that paragraph)
 - [ ] **ANCH-02**: Anchoring tracks scrolling smoothly without noticeable jank or degrading the host page's performance
-- [ ] **ANCH-03**: The Excalidraw canvas cannot be panned or zoomed independently of the page — wheel/trackpad/keyboard scrolling always scrolls the host page, the scene offset is driven exclusively by host-page scroll sync, and canvas zoom stays locked, so notes never drift from the content they annotate (post-v1.0)
+- [x] **ANCH-03**: The Excalidraw canvas cannot be panned or zoomed independently of the page — wheel/trackpad/keyboard scrolling always scrolls the host page, the scene offset is driven exclusively by host-page scroll sync, and canvas zoom stays locked, so notes never drift from the content they annotate (post-v1.0)
 
 ### Persistence
 
@@ -100,8 +100,8 @@ Which phases cover which requirements. Populated during roadmap creation.
 | PERSIST-04 | Phase 4 | Pending |
 | MODE-04 | Phase 5 | Pending |
 | MODE-05 | Phase 5 | Pending |
-| MODE-06 | Phase 6 | Pending |
-| ANCH-03 | Phase 6 | Pending |
+| MODE-06 | Phase 6 | Complete |
+| ANCH-03 | Phase 6 | Complete |
 
 **Coverage:**
 

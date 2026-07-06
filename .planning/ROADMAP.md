@@ -212,4 +212,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
 | 5. Smart Passthrough & Shortcut Discoverability | 2/2 | Complete   | 2026-06-29 |
-| 6. Seamless Always-On Annotate | 5/5 | Complete   | 2026-07-06 |
+| 6. Seamless Always-On Annotate | 5/5 | Complete    | 2026-07-06 |
