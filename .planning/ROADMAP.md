@@ -18,7 +18,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey) (completed 2026-06-28)
 - [x] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop (completed 2026-06-28)
 - [x] **Phase 5: Smart Passthrough & Shortcut Discoverability** - In annotate mode, auto-pass clicks through to the page when nothing is being drawn or edited (tool+selection based), and surface the annotate↔browse keyboard shortcut on the toolbar control (post-v1.0 UX polish) (completed 2026-06-29)
-- [ ] **Phase 6: Seamless Always-On Annotate** - Collapse annotate/browse into a single always-on click-through annotate mode and lock the canvas to page scroll so notes never drift from the content they annotate (post-v1.0 UX overhaul)
+- [x] **Phase 6: Seamless Always-On Annotate** - Collapse annotate/browse into a single always-on click-through annotate mode and lock the canvas to page scroll so notes never drift from the content they annotate (post-v1.0 UX overhaul) (completed 2026-07-06)
 
 ## Phase Details
 
@@ -182,7 +182,7 @@ Plans:
   4. The seamless loop is dead-end free: draw → click away or Escape → use the page → scroll → draw again works repeatedly, and existing drawings can always be re-grabbed for editing via a discoverable affordance — closing the three deferred Phase-5 gaps (idle-passthrough settles to pointerEvents 'none' (SC1), capture engages from idle on tool/selection (SC2), re-grab from idle never lands in an uneditable state (SC3)).
   5. Badge, popup, persistence, and overlay on/off keep working under the single-mode model (the popup's mode indicator is updated or removed; save/restore and clear-page are unaffected).
 
-**Plans**: 4/5 plans executed
+**Plans**: 5/5 plans complete
 
 **Wave 1**
 
@@ -196,7 +196,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 06-05-PLAN.md — smart-passthrough-validate.cjs single-mode + canvas-lock scenario rewrite (SC1/SC2/SC3 closure, wheel-forward/midstroke-freeze/canvas-lock) + end-of-phase human-verify UAT
+- [x] 06-05-PLAN.md — smart-passthrough-validate.cjs single-mode + canvas-lock scenario rewrite (SC1/SC2/SC3 closure, wheel-forward/midstroke-freeze/canvas-lock) + end-of-phase human-verify UAT
 
 **UI hint**: yes
 
@@ -212,4 +212,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
 | 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
 | 5. Smart Passthrough & Shortcut Discoverability | 2/2 | Complete   | 2026-06-29 |
-| 6. Seamless Always-On Annotate | 4/5 | In Progress|  |
+| 6. Seamless Always-On Annotate | 5/5 | Complete   | 2026-07-06 |

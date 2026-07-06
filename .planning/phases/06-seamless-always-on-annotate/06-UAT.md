@@ -5,7 +5,7 @@
 > subjective seamless-loop feel). The automated matrix below is the machine-checked half;
 > the three human-verify rows require a developer to confirm on a real build.
 >
-> **Status: PENDING human verification.** The executor does not self-approve human-verify
+> **Status: APPROVED (developer verified 2026-07-06).** The executor does not self-approve human-verify
 > items. On developer approval (`approved`), the folded todo
 > `.planning/todos/pending/2026-07-05-smart-passthrough-ux-modifications.md` is deleted (its
 > SC1/SC2/SC3 items are closed by this phase).
@@ -205,10 +205,10 @@ bun run build
 
 Open the extension popup (toolbar icon) on a normal page.
 
-- [ ] The popup shows exactly **two** controls: **"Turn overlay on/off"** and **"Clear page notes"**.
-- [ ] There is **no "Mode" row** and **no "Browse" text** anywhere in the popup.
+- [x] The popup shows exactly **two** controls: **"Turn overlay on/off"** and **"Clear page notes"**.
+- [x] There is **no "Mode" row** and **no "Browse" text** anywhere in the popup.
 
-**Outcome:** _PENDING_
+**Outcome:** PASS (developer verified 2026-07-06)
 
 ### 2. Real-SPA re-key (pushState)
 
@@ -218,9 +218,9 @@ On a `pushState`-driven SPA (e.g. GitHub file navigation, or a Notion page):
 2. Navigate within the app (no full page reload).
 3. Navigate back to the original view.
 
-- [ ] The note **reappears on the original view** and does **not leak** onto the other view.
+- [x] The note **reappears on the original view** and does **not leak** onto the other view.
 
-**Outcome:** _PENDING_
+**Outcome:** PASS (developer verified 2026-07-06)
 
 ### 3. Seamless-loop feel (the acceptance sentence)
 
@@ -230,42 +230,42 @@ On a long scrollable article (e.g. an MDN or arXiv page):
 2. Click a link / select text on the page — it **passes through** to the page.
 3. With a drawing tool armed, scroll down with the wheel/trackpad.
 
-- [ ] The **page** scrolls (not the canvas) and the earlier note stays **pinned** to its paragraph.
+- [x] The **page** scrolls (not the canvas) and the earlier note stays **pinned** to its paragraph.
 
 4. Draw another note lower down; double-click an existing drawing to re-grab and edit it; press Escape / click empty to release.
 
-- [ ] There is **no state where a drawing is visible but uneditable**.
-- [ ] **No "annotate/browse" mode toggling** was ever needed — zero mode management.
+- [x] There is **no state where a drawing is visible but uneditable**.
+- [x] **No "annotate/browse" mode toggling** was ever needed — zero mode management.
 
 5. (fix-cycle 2, Item 1) While idle/click-through, press an Excalidraw tool hotkey (`r`, `o`, `a`, `l`, `p`, `t`, `e`, …) with the page focused — **not** in a page text field.
 
-- [ ] The tool arms and the overlay starts capturing **immediately** (no grab needed first).
-- [ ] Pressing a tool hotkey while typing in a page input/textarea does **not** hijack the key.
+- [x] The tool arms and the overlay starts capturing **immediately** (no grab needed first).
+- [x] Pressing a tool hotkey while typing in a page input/textarea does **not** hijack the key.
 
 5b. (fix-cycle 3) Grab the canvas (click the pill), draw a note, then **release by clicking the pill** again. Without clicking anywhere else, press a tool hotkey (`r`/`o`/…).
 
-- [ ] The tool arms and capturing engages — the hotkey works **even right after clicking the pill** (no longer dead once you've "clicked the screen").
+- [x] The tool arms and capturing engages — the hotkey works **even right after clicking the pill** (no longer dead once you've "clicked the screen").
 
 5c. (fix-cycle 4) From click-through, **click the pill to Annotate (grab)** and — without clicking the canvas or double-clicking — press a tool hotkey (`r`/`o`/…), then drag on the canvas.
 
-- [ ] The tool arms and the drag draws with that tool — the hotkey works **right after clicking annotate** (no longer requiring a double-click-to-text first to "wake up" the hotkeys).
+- [x] The tool arms and the drag draws with that tool — the hotkey works **right after clicking annotate** (no longer requiring a double-click-to-text first to "wake up" the hotkeys).
 
 6. (fix-cycle 2, Item 2) Double-click an empty area of the page (no link/button there).
 
-- [ ] A text cursor appears at that spot and you can type a note (native Excalidraw text).
-- [ ] Double-clicking **on a link** still follows the link (it is not turned into text).
+- [x] A text cursor appears at that spot and you can type a note (native Excalidraw text).
+- [x] Double-clicking **on a link** still follows the link (it is not turned into text).
 
 > Note (expected, not a failure): the click that commits an in-progress **text** edit lands on
 > the canvas (`'auto'`); the *next* click passes through. This is the platform-faithful
 > "one motion ends writing, the next resumes browsing" behavior.
 
-**Outcome:** _PENDING_
+**Outcome:** PASS (developer verified 2026-07-06)
 
 ---
 
 ## Sign-off
 
-- [ ] All three human-verify checks pass → reply `approved` (then the folded todo is deleted).
+- [x] All three human-verify checks pass → reply `approved` (then the folded todo is deleted).
 - [ ] If any step fails, describe which step and what happened so it can be routed to gap closure.
 
-**Approval:** pending
+**Approval:** approved — developer sign-off 2026-07-06 (after fix-cycles 1-4; automated matrix 15/15)
