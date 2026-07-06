@@ -16,13 +16,13 @@ Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to t
 
 - [x] Transparent overlay canvas can be toggled on over any website via the extension — *Validated in Phase 1 (OVL-01, OVL-02): off by default, toggled via toolbar icon + Ctrl/Cmd+Shift+Y; proven isolated on permissive + strict-CSP GitHub, online + offline (chrome-extension:// iframe, NOT Shadow DOM — RESEARCH A3 settled).*
 - [x] Excalidraw-style sketch tools: freehand pen, shapes, arrows, and text, with the hand-drawn aesthetic — *Validated in Phase 1 (SKETCH-01, SKETCH-02): full default Excalidraw 0.18.1 toolset mounted in the overlay iframe with self-hosted fonts; keyboard shortcuts scoped to the overlay.*
+- [x] Annotate and browse coexist with zero mode management — *Superseded then validated in Phase 6 (MODE-06): the original annotate/browse mode toggle was replaced by a single always-on click-through annotate mode; capture is derived from tool/selection state, with tool hotkeys, double-click re-grab, and double-click-to-text (UAT-approved 2026-07-06).*
+- [x] Drawings are pinned to the page document and scroll with the content — *Validated in Phase 3 (document-coordinate anchoring) and hardened in Phase 6 (ANCH-03): the Excalidraw canvas can no longer pan or zoom independently of the page (viewport lock + wheel forwarding).*
 
 ### Active
 
 <!-- Current scope. Building toward these. All are hypotheses until shipped and validated. -->
 
-- [ ] A mode toggle (toolbar + keyboard shortcut) switches between **annotate mode** (overlay captures pen/clicks) and **browse mode** (overlay is click-through so the underlying page stays fully usable while notes show on top)
-- [ ] Drawings are pinned to the page document, so they scroll with the content (a sketch next to a paragraph stays beside that paragraph)
 - [ ] Notes are saved automatically per page, locally (IndexedDB), with no account or backend
 - [ ] Saved notes reappear automatically when you revisit the same page (keyed off a normalized URL)
 - [ ] Persistence data model is designed so cloud sync can be added later without a rewrite
@@ -87,4 +87,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-06-25 — Phase 1 (Excalidraw Overlay Foundation) complete; overlay-toggle + sketch-tools requirements validated.*
+*Last updated: 2026-07-06 — Phase 6 (Seamless Always-On Annotate) complete; single-mode annotate (MODE-06) and canvas lock (ANCH-03) validated. All 6 phases of v1.0 complete.*
