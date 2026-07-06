@@ -1,13 +1,13 @@
 ---
 gsd_state_version: 1.0
 milestone: v1.0
-milestone_name: milestone
-current_phase: 06
-status: executing
-stopped_at: Phase 6 context gathered (discuss-phase, 9 decisions)
-last_updated: "2026-07-06T12:10:16.065Z"
+milestone_name: MVP
+current_phase: 0
+status: Awaiting next milestone
+stopped_at: v1.0 milestone closed and archived
+last_updated: "2026-07-06T13:29:35.153Z"
 last_activity: 2026-07-06
-last_activity_desc: Phase 06 complete
+last_activity_desc: Milestone v1.0 completed and archived
 progress:
   total_phases: 6
   completed_phases: 6
@@ -21,19 +21,17 @@ current_phase_name: seamless-always-on-annotate
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-06-25)
+See: .planning/PROJECT.md (updated 2026-07-06 after v1.0 milestone)
 
 **Core value:** Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to the content as you scroll and reappear when you come back.
-**Current focus:** Phase 06 — seamless-always-on-annotate
+**Current focus:** Planning next milestone (`/gsd-new-milestone`)
 
 ## Current Position
 
-Phase: 06
-Plan: Not started
-Status: Executing Phase 06
-Last activity: 2026-07-06 — Phase 06 complete
-
-Progress: [██████████] 100% (5/5 phases complete)
+Phase: Milestone v1.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-07-06 — Milestone v1.0 completed and archived
 
 ## Performance Metrics
 
@@ -95,9 +93,19 @@ Items acknowledged and carried forward from previous milestone close:
 |----------|------|--------|-------------|
 | UX | Smart-passthrough UX consideration modifications (user-requested) + fix 3 acknowledged harness gaps: idle-passthrough not settling to 'none' (SC1), capture-on-tool/selection precondition (SC2), regrab-from-idle dead-end (SC3) — see 05-UAT.md Gaps | deferred to future phase | 2026-07-05 |
 | UAT | Phase 04 human-verify rows: MV3 popup UAT + real-SPA badge re-key (04-VERIFICATION.md) | open | 2026-06-29 |
+| UAT | Phase 03: 03-UAT.md — 6 pending scenarios (mode-toggle UAT; behavior superseded by Phase 6 single-mode) | acknowledged at v1.0 close | 2026-07-06 |
+| UAT | Phase 04: 04-UAT.md — 2 pending scenarios (MV3 popup rows, not Playwright-addressable) | acknowledged at v1.0 close | 2026-07-06 |
+| UAT | Phase 05: smart-passthrough-UAT.md — 4 pending human-verify rows (behavior superseded by Phase 6 single-mode) | acknowledged at v1.0 close | 2026-07-06 |
+| UAT | Phase 06: 06-UAT.md — 3 human-verify rows (non-Playwright-addressable) | acknowledged at v1.0 close | 2026-07-06 |
+| verification | Phase 03: 03-VERIFICATION.md status human_needed (MV3 popup + hotkey rows) | acknowledged at v1.0 close | 2026-07-06 |
+| verification | Phase 04: 04-VERIFICATION.md status human_needed (MV3 popup UAT + real-SPA badge re-key) | acknowledged at v1.0 close | 2026-07-06 |
 
 ## Session Continuity
 
-Last session: 2026-07-05T04:50:02.805Z
-Stopped at: Phase 6 context gathered (discuss-phase, 9 decisions)
-Resume file: .planning/phases/06-seamless-always-on-annotate/06-CONTEXT.md
+Last session: 2026-07-06
+Stopped at: v1.0 milestone closed and archived (tag v1.0)
+Resume file: none — start next milestone with /gsd-new-milestone
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone

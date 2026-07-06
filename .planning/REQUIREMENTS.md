@@ -14,11 +14,11 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 ### Modes
 
-- [ ] **MODE-01**: User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut *(superseded by MODE-06 in Phase 6 — the mode toggle is removed in favor of a single always-on click-through annotate mode)*
-- [ ] **MODE-02**: The current mode (annotate vs browse) is always visually obvious to the user
-- [ ] **MODE-03**: In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page
-- [ ] **MODE-04**: In annotate mode, when the Selection tool is active and no element is selected, the overlay is click-through so the user can use the page normally; capture resumes automatically when a drawing tool is active or an element is selected, and the user can re-grab the canvas to edit existing drawings (post-v1.0)
-- [ ] **MODE-05**: The annotate↔browse keyboard shortcut is discoverable from the toolbar control — shown alongside the Annotate/Browse label, rendered platform-aware (post-v1.0)
+- [x] **MODE-01**: User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut *(superseded by MODE-06 in Phase 6 — the mode toggle is removed in favor of a single always-on click-through annotate mode)*
+- [x] **MODE-02**: The current mode (annotate vs browse) is always visually obvious to the user *(delivered in Phase 3; obsolete after Phase 6 removed the mode concept — replaced by the single capture-state pill)*
+- [x] **MODE-03**: In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page *(delivered in Phase 3; superseded in Phase 6 — click-through is now the always-on resting state)*
+- [x] **MODE-04**: In annotate mode, when the Selection tool is active and no element is selected, the overlay is click-through so the user can use the page normally; capture resumes automatically when a drawing tool is active or an element is selected, and the user can re-grab the canvas to edit existing drawings (post-v1.0)
+- [x] **MODE-05**: The annotate↔browse keyboard shortcut is discoverable from the toolbar control — shown alongside the Annotate/Browse label, rendered platform-aware (post-v1.0)
 - [x] **MODE-06**: The overlay has a single always-on annotate experience — no annotate/browse mode toggle anywhere; click-through is the resting state, the overlay captures input automatically exactly while a drawing tool is active or an element is selected/being edited, and existing drawings can always be re-grabbed for editing with no dead-end (supersedes the MODE-01 toggle) (post-v1.0)
 
 ### Sketch tools
@@ -28,16 +28,16 @@ Requirements for the initial release. v1 is the **annotate → anchor → persis
 
 ### Anchoring
 
-- [ ] **ANCH-01**: Drawings are anchored to the page document so they scroll with the content (a sketch beside a paragraph stays beside that paragraph)
-- [ ] **ANCH-02**: Anchoring tracks scrolling smoothly without noticeable jank or degrading the host page's performance
+- [x] **ANCH-01**: Drawings are anchored to the page document so they scroll with the content (a sketch beside a paragraph stays beside that paragraph) *(delivered in Phase 3; hardened by ANCH-03 canvas lock in Phase 6)*
+- [x] **ANCH-02**: Anchoring tracks scrolling smoothly without noticeable jank or degrading the host page's performance *(delivered in Phase 3; validated on Gmail/Notion incl. 80/100/150% zoom)*
 - [x] **ANCH-03**: The Excalidraw canvas cannot be panned or zoomed independently of the page — wheel/trackpad/keyboard scrolling always scrolls the host page, the scene offset is driven exclusively by host-page scroll sync, and canvas zoom stays locked, so notes never drift from the content they annotate (post-v1.0)
 
 ### Persistence
 
 - [x] **PERSIST-01**: A page's annotations are auto-saved locally (IndexedDB) as the user draws, with no explicit save action
 - [x] **PERSIST-02**: Saved annotations are automatically restored when the user revisits the same page, keyed off a normalized URL shared by save and restore (and tracking the correct page across single-page-app navigations)
-- [ ] **PERSIST-03**: The extension shows a badge/indicator when the current page has saved notes, so restored notes are discoverable
-- [ ] **PERSIST-04**: User can clear all annotations for the current page, with a confirmation step to prevent accidental loss
+- [x] **PERSIST-03**: The extension shows a badge/indicator when the current page has saved notes, so restored notes are discoverable
+- [x] **PERSIST-04**: User can clear all annotations for the current page, with a confirmation step to prevent accidental loss
 - [x] **PERSIST-05**: Notes are stored in the extension's own storage (not the host page's), so clearing a website's data does not delete the user's notes
 - [x] **PERSIST-06**: The persistence data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite
 
@@ -91,15 +91,15 @@ Which phases cover which requirements. Populated during roadmap creation.
 | PERSIST-02 | Phase 2 | Complete |
 | PERSIST-05 | Phase 2 | Complete |
 | PERSIST-06 | Phase 2 | Complete |
-| ANCH-01 | Phase 3 | Pending |
-| ANCH-02 | Phase 3 | Pending |
-| MODE-01 | Phase 3 | Pending |
-| MODE-02 | Phase 3 | Pending |
-| MODE-03 | Phase 3 | Pending |
-| PERSIST-03 | Phase 4 | Pending |
-| PERSIST-04 | Phase 4 | Pending |
-| MODE-04 | Phase 5 | Pending |
-| MODE-05 | Phase 5 | Pending |
+| ANCH-01 | Phase 3 | Complete |
+| ANCH-02 | Phase 3 | Complete |
+| MODE-01 | Phase 3 | Complete — superseded by MODE-06 |
+| MODE-02 | Phase 3 | Complete — superseded by MODE-06 |
+| MODE-03 | Phase 3 | Complete — superseded by MODE-06 |
+| PERSIST-03 | Phase 4 | Complete (popup/badge human-verify deferred) |
+| PERSIST-04 | Phase 4 | Complete |
+| MODE-04 | Phase 5 | Complete — evolved into Phase 6 derived capture |
+| MODE-05 | Phase 5 | Complete — evolved into Phase 6 grab-toggle hint |
 | MODE-06 | Phase 6 | Complete |
 | ANCH-03 | Phase 6 | Complete |
 
@@ -111,4 +111,4 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 ---
 *Requirements defined: 2026-06-25*
-*Last updated: 2026-06-25 after roadmap creation (traceability populated, 14/14 mapped)*
+*Last updated: 2026-07-06 at v1.0 milestone close — all 18 v1 requirements delivered (MODE-01/02/03 superseded by MODE-06; MODE-04/05 evolved into the Phase 6 single-mode model)*

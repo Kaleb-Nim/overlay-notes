@@ -8,6 +8,14 @@ A Chrome extension (Manifest V3) that overlays a transparent, Excalidraw-style s
 
 Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to the content as you scroll and reappear when you come back — turning passive reading into active annotation.
 
+## Current State (v1.0 — shipped 2026-07-06)
+
+The full annotate → anchor → persist → restore loop is live as a Chrome MV3 extension: toggle the overlay on any page, sketch with the complete Excalidraw toolset, click away and keep using the page (always-on click-through annotate, no mode toggle), scroll freely (canvas locked to page scroll), and notes auto-save per normalized URL and auto-restore on revisit — with badge, popup toggle, and clear-page management. ~3.6k LOC TS/TSX, validated by 3 headed-Playwright harnesses against real sites (GitHub, Gmail, Notion, arXiv, MDN, Wikipedia). Known residuals: MV3-popup/SPA-badge human-verify rows (not automatable) and 06-UAT's 3 manual checks.
+
+## Next Milestone Goals
+
+To be defined via `/gsd-new-milestone`. Leading v2 candidates from REQUIREMENTS (archived): cross-page dashboard (DASH-01), export (EXPORT-01), DOM-element/fuzzy anchoring (ANCHOR-V2-01), cloud sync on the v1 sync-ready schema (SYNC-01).
+
 ## Requirements
 
 ### Validated
@@ -19,13 +27,16 @@ Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to t
 - [x] Annotate and browse coexist with zero mode management — *Superseded then validated in Phase 6 (MODE-06): the original annotate/browse mode toggle was replaced by a single always-on click-through annotate mode; capture is derived from tool/selection state, with tool hotkeys, double-click re-grab, and double-click-to-text (UAT-approved 2026-07-06).*
 - [x] Drawings are pinned to the page document and scroll with the content — *Validated in Phase 3 (document-coordinate anchoring) and hardened in Phase 6 (ANCH-03): the Excalidraw canvas can no longer pan or zoom independently of the page (viewport lock + wheel forwarding).*
 
+- [x] Notes are saved automatically per page, locally (IndexedDB), with no account or backend — *Validated in Phase 2 (PERSIST-01, PERSIST-05): iframe-owned hash-gated autosave into an extension-origin Dexie DB; survives host-site data clears and service-worker termination.*
+- [x] Saved notes reappear automatically when you revisit the same page (keyed off a normalized URL) — *Validated in Phase 2 (PERSIST-02): shared normalizer across save/restore, including SPA navigations.*
+- [x] Persistence data model is designed so cloud sync can be added later without a rewrite — *Validated in Phase 2 (PERSIST-06): stable element IDs, normalized URL key, timestamps, schema version.*
+- [x] Saved notes are discoverable and manageable — *Validated in Phase 4 (PERSIST-03, PERSIST-04): action badge on pages with notes; popup with per-tab toggle and race-safe clear-page-with-confirm; full loop proven on 5 real study sites.*
+
 ### Active
 
 <!-- Current scope. Building toward these. All are hypotheses until shipped and validated. -->
 
-- [ ] Notes are saved automatically per page, locally (IndexedDB), with no account or backend
-- [ ] Saved notes reappear automatically when you revisit the same page (keyed off a normalized URL)
-- [ ] Persistence data model is designed so cloud sync can be added later without a rewrite
+- (None — v1.0 shipped. Define the next milestone's scope via `/gsd-new-milestone`.)
 
 ### Out of Scope
 
@@ -45,6 +56,7 @@ Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to t
 - **Excalidraw availability:** `@excalidraw/excalidraw` ships as an embeddable React component; feasibility of mounting it inside a content-script overlay (bundle size, Shadow DOM isolation, pointer routing) is the key thing research must confirm.
 - **Hardest technical problem:** anchoring drawings to page content so they survive scrolling (and ideally page reflow). Pinning to document coordinates is the v1 approach; DOM-element anchoring is a possible robustness upgrade.
 - **Dev environment:** Apple M4 Max, macOS, 128GB RAM. Build tooling uses **Bun** (not npm) per the author's standing preference.
+- **v1.0 shipped state:** ~3.6k LOC TS/TSX across content script, overlay/toolbar/popup entrypoints, and service worker; 201 commits over 12 days; regression safety via 3 headed-Playwright harnesses that drive the real built extension.
 
 ## Constraints
 
@@ -63,11 +75,11 @@ Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to t
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | Reuse the Excalidraw engine (`@excalidraw/excalidraw`) instead of building a custom canvas | Fastest route to the exact Excalidraw toolset + hand-drawn aesthetic the author asked to "clone" | ✓ Validated in Phase 1 — Excalidraw 0.18.1 mounts in a transparent `chrome-extension://` iframe (NOT Shadow DOM); proven on permissive + strict-CSP GitHub, online + offline |
-| Anchor drawings to the page document so they scroll with content | Core study value — annotations must stay next to the thing they annotate | — Pending |
-| Mode toggle: annotate (capture input) vs browse (click-through) | Keep the underlying page fully usable while notes remain visible | — Pending |
-| Local-first persistence in IndexedDB, keyed by normalized URL | No backend needed, works offline, reliable page matching, leaves room for future sync | — Pending |
-| v1 is on-page only; dashboard / export / search deferred to v2 | Ship the core annotate-and-persist loop fast before adding management UI | — Pending |
-| Build with Bun, Chrome MV3 only | Author tooling preference; single well-defined target platform | — Pending |
+| Anchor drawings to the page document so they scroll with content | Core study value — annotations must stay next to the thing they annotate | ✓ Validated in Phase 3 (document-coordinate SCROLL_SYNC) and hardened in Phase 6 (canvas viewport lock + wheel forwarding) |
+| Mode toggle: annotate (capture input) vs browse (click-through) | Keep the underlying page fully usable while notes remain visible | ⚠ Revisited — shipped in Phase 3, refined in Phase 5 (smart passthrough), then removed in Phase 6: a single always-on click-through annotate mode with derived capture replaced the toggle (MODE-06) |
+| Local-first persistence in IndexedDB, keyed by normalized URL | No backend needed, works offline, reliable page matching, leaves room for future sync | ✓ Validated in Phase 2 — extension-origin Dexie DB, SPA re-key, sync-ready schema |
+| v1 is on-page only; dashboard / export / search deferred to v2 | Ship the core annotate-and-persist loop fast before adding management UI | ✓ Held — v1.0 shipped on-page only in 12 days; dashboard/export/search remain v2 candidates |
+| Build with Bun, Chrome MV3 only | Author tooling preference; single well-defined target platform | ✓ Validated — Bun + WXT toolchain held through all 6 phases with no escape hatches needed |
 
 ## Evolution
 
@@ -87,4 +99,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-06 — Phase 6 (Seamless Always-On Annotate) complete; single-mode annotate (MODE-06) and canvas lock (ANCH-03) validated. All 6 phases of v1.0 complete.*
+*Last updated: 2026-07-06 after v1.0 milestone*
