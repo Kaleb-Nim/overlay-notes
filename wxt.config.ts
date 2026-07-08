@@ -43,12 +43,19 @@ export default defineConfig({
     // chrome-extension://<id>/ — no CDN fetch, offline + strict-CSP safe (T-02-01).
     // toolbar.html is the SECOND injected chrome-extension:// WAR iframe (the
     // always-interactive mode toggle, mounted by the content script in 03-05).
-    // The WAR list is MANUAL, so a new HTML entrypoint does NOT auto-register —
-    // toolbar.html must be listed here or the injected toolbar iframe is blocked
-    // at runtime (MODE-01).
+    // help.html is the THIRD injected WAR iframe (the onboarding/how-to guide,
+    // mounted by the content script in quick 260708-i8q). The WAR list is MANUAL,
+    // so a new HTML entrypoint does NOT auto-register — each injected iframe page
+    // must be listed here or it is blocked at runtime (MODE-01).
     web_accessible_resources: [
       {
-        resources: ['overlay.html', 'toolbar.html', 'fonts/*', '*.woff2'],
+        resources: [
+          'overlay.html',
+          'toolbar.html',
+          'help.html',
+          'fonts/*',
+          '*.woff2',
+        ],
         matches: ['<all_urls>'],
       },
     ],
