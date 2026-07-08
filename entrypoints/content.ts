@@ -6,7 +6,9 @@ import {
   isClearPage,
   isElementBounds,
   isGrabToggle,
+  isHelpState,
   isNotesChanged,
+  isOpenHelp,
   isOverlayReady,
   isReleaseGrab,
   isToggleOverlay,
@@ -14,6 +16,7 @@ import {
   isUiRects,
   isWheelForward,
   CREATE_TEXT,
+  OPEN_HELP,
   REPORT_STATE,
   SCROLL_SYNC,
   SELECT_ELEMENT,
@@ -111,6 +114,14 @@ export default defineContentScript({
     // Both null when the overlay is off.
     let toolbarUi: ReturnType<typeof createIframeUi> | null = null;
     let toolbarIframe: HTMLIFrameElement | null = null;
+    // Quick 260708-i8q — the THIRD iframe: the onboarding/how-to guide
+    // (help.html). Parallel to `toolbarUi` / `toolbarIframe`. Mounted LAST (so it
+    // stacks above overlay+toolbar when open) with pointerEvents:'none' (fully
+    // passthrough while the guide is hidden); the content script flips it to
+    // 'auto' only while the guide reports itself open (HELP_STATE). Both null when
+    // the overlay is off.
+    let helpUi: ReturnType<typeof createIframeUi> | null = null;
+    let helpIframe: HTMLIFrameElement | null = null;
     // Tears down the SPA-navigation watcher; installed while the overlay is
     // active, called on removal. Null when no overlay / watcher is installed.
     let stopRouteWatch: (() => void) | null = null;
@@ -566,6 +577,11 @@ export default defineContentScript({
         toolbarUi?.remove();
         toolbarUi = null;
         toolbarIframe = null;
+        // Quick 260708-i8q — tear the help iframe down alongside the overlay +
+        // toolbar so on/off cycles leave zero iframes behind.
+        helpUi?.remove();
+        helpUi = null;
+        helpIframe = null;
         stopRouteWatch?.();
         stopRouteWatch = null;
         // Remove the unified iframe message listener (OVERLAY_READY + inbound
@@ -626,7 +642,8 @@ export default defineContentScript({
       const onIframeMessage = (event: MessageEvent) => {
         if (
           event.source !== currentIframe?.contentWindow &&
-          event.source !== toolbarIframe?.contentWindow
+          event.source !== toolbarIframe?.contentWindow &&
+          event.source !== helpIframe?.contentWindow
         )
           return;
         if (isOverlayReady(event.data)) {
@@ -728,6 +745,25 @@ export default defineContentScript({
           // overUI=false the iframe returns to click-through (unless capturing).
           hoverUI = event.data.overUI;
           applyCapture();
+        } else if (
+          isOpenHelp(event.data) &&
+          event.source === toolbarIframe?.contentWindow
+        ) {
+          // Quick 260708-i8q — the toolbar "?" requested the guide. Only the
+          // toolbar iframe emits OPEN_HELP; relay it into the help iframe, which
+          // owns the guide's visibility (and answers with HELP_STATE{open:true}).
+          helpIframe?.contentWindow?.postMessage({ type: OPEN_HELP }, '*');
+        } else if (
+          isHelpState(event.data) &&
+          event.source === helpIframe?.contentWindow
+        ) {
+          // Quick 260708-i8q — the help iframe reports its visibility. Only the
+          // help iframe emits HELP_STATE; the content script owns the help iframe
+          // element, so it enacts the modal/passthrough flip. This is the SINGLE
+          // authority for the help iframe's pointerEvents.
+          if (helpIframe) {
+            helpIframe.style.pointerEvents = event.data.open ? 'auto' : 'none';
+          }
         }
       };
       stopIframeMessages?.();
@@ -815,11 +851,11 @@ export default defineContentScript({
             top: '12px',
             right: '12px',
             // Widened to fit the ⌥⇧E hint + the pill's 2-state label + the
-            // move-toolbar (⇅) button (quick 260705-sna). Kept as tight as the
-            // content allows: the iframe background is transparent but its
-            // pointerEvents is 'auto', so unused width would be a dead
-            // click-blocking strip.
-            width: '300px',
+            // move-toolbar (⇅) button (quick 260705-sna) + the help "?" button
+            // (quick 260708-i8q). Kept as tight as the content allows: the iframe
+            // background is transparent but its pointerEvents is 'auto', so unused
+            // width would be a dead click-blocking strip.
+            width: '340px',
             height: '46px',
             border: '0',
             margin: '0',
@@ -832,6 +868,37 @@ export default defineContentScript({
         },
       });
       toolbarUi.mount();
+
+      // THIRD HELP IFRAME (quick 260708-i8q). Created/appended AFTER the overlay
+      // AND toolbar iframes so it stacks ABOVE them at the shared max z-index (DOM
+      // order breaks z-index ties — ORDERING REQUIREMENT: keep this mount after
+      // toolbarUi.mount). It is a full-viewport fixed box whose `pointerEvents`
+      // starts 'none' (fully passthrough while the guide is hidden, so the toolbar
+      // pill + page + overlay all stay reachable); the content script flips it to
+      // 'auto' ONLY while the help iframe reports itself open (HELP_STATE). HelpApp
+      // auto-opens on first run and posts HELP_STATE{open:true}, which flips it
+      // interactive.
+      helpUi = createIframeUi(ctx, {
+        page: '/help.html',
+        position: 'overlay',
+        anchor: 'html',
+        onMount: (_wrapper, iframe) => {
+          helpIframe = iframe;
+          Object.assign(iframe.style, {
+            position: 'fixed',
+            inset: '0',
+            width: '100vw',
+            height: '100vh',
+            border: '0',
+            margin: '0',
+            background: 'transparent',
+            zIndex: '2147483647',
+            colorScheme: 'normal',
+          });
+          iframe.style.pointerEvents = 'none';
+        },
+      });
+      helpUi.mount();
 
       // Phase 4 — overlayOn just became true; report so the SW updates the tab's
       // overlayOn (it routes a live CLEAR_PAGE to the iframe rather than deleting
