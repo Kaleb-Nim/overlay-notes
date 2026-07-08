@@ -54,10 +54,16 @@ combined the two: its canvas, anchored over any webpage.
 
 HOW TO USE
 • Toggle the overlay with the toolbar icon or Ctrl+Shift+Y (Cmd+Shift+Y on Mac).
-• Switch between Annotate mode (draw on the page) and Browse mode (click straight
-  through to use the page while your notes stay visible on top).
+• The canvas is click-through by default — you use the page normally while your
+  notes stay visible on top. Grab the canvas to draw: click the green pill (or
+  press Alt+Shift+E), and release it the same way to click through to the page
+  again. Picking any drawing tool grabs automatically.
+• Hover any toolbar tool to see a tooltip describing it and its shortcut.
+• Double-click an empty spot on the canvas to add a text label.
 • Notes save automatically and reappear when you revisit the same page.
 • Clear a page's notes anytime from the popup.
+• A built-in how-to guide opens automatically the first time you turn the overlay
+  on, and you can reopen it anytime from the "?" on the toolbar.
 
 PRIVACY
 Everything stays on your device. Notes are stored locally in your browser

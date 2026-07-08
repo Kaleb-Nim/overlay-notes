@@ -782,6 +782,72 @@ export function isClearPage(msg: unknown): msg is ClearPageMessage {
 }
 
 /**
+ * Quick 260708-i8q — OPEN_HELP. A payload-less "open the how-to guide" request.
+ * Two hops share the ONE message type: (1) CHILD -> PARENT, the toolbar "?" button
+ * posts it to the content script, and (2) PARENT -> CHILD, the content script
+ * forwards it into the help iframe (which owns the guide's visibility). It carries
+ * no payload — the request itself is the whole signal — so the guard is SHAPE-ONLY
+ * (mirrors isGrabToggle / isOverlayReady). Each consumer additionally gates on the
+ * expected `event.source` before acting (WR-02): the content script trusts it only
+ * from the toolbar iframe; the help iframe trusts it only from `window.parent`.
+ */
+export const OPEN_HELP = 'OPEN_HELP' as const;
+
+export interface OpenHelpMessage {
+  type: typeof OPEN_HELP;
+}
+
+/**
+ * Type guard for the open-the-guide request. Shape-only check (no payload),
+ * matching the postMessage trust posture: the receiver reacts by opening a view
+ * it already owns; it never trusts payload data from this message.
+ */
+export function isOpenHelp(msg: unknown): msg is OpenHelpMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === OPEN_HELP
+  );
+}
+
+/**
+ * Quick 260708-i8q — HELP_STATE. Direction: help iframe -> content-script. The
+ * help iframe owns the guide's visibility (first-run auto-open, re-open, and the
+ * dismiss paths), and it reports each open/close transition here so the content
+ * script — which owns the help iframe ELEMENT — can flip the iframe's
+ * `pointerEvents` to 'auto' (modal, captures clicks) while the guide is open and
+ * back to 'none' (fully passthrough) while it is hidden. This is the SINGLE
+ * authority for the help iframe's pointerEvents.
+ *
+ * `isHelpState` is PAYLOAD-validating (checks `typeof open === 'boolean'`,
+ * mirroring isCaptureState's boolean check): the V5 input-validation control
+ * applied AFTER the content-side `event.source === helpIframe.contentWindow`
+ * source check (WR-01/WR-02). Worst valid-shaped forgery only opens/hides THIS
+ * page's own help panel — view-state only, matching the accepted T-02-02 posture.
+ */
+export const HELP_STATE = 'HELP_STATE' as const;
+
+export interface HelpStateMessage {
+  type: typeof HELP_STATE;
+  open: boolean;
+}
+
+/**
+ * Type guard: true only when `msg` is a non-null object whose `type` is exactly
+ * HELP_STATE AND whose `open` is a boolean. The boolean-payload check is the V5
+ * input-validation control for the help-visibility report crossing the help-iframe
+ * -> content-script boundary.
+ */
+export function isHelpState(msg: unknown): msg is HelpStateMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === HELP_STATE &&
+    typeof (msg as { open?: unknown }).open === 'boolean'
+  );
+}
+
+/**
  * TabStateView: the shared, typed reply shape for GET_TAB_STATE. Declared here
  * (the pure types/guards module) so the popup (PopupApp.tsx) and the service
  * worker (background.ts) agree on one contract for the per-tab snapshot the popup

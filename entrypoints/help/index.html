@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Overlay Notes — Guide</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+      }
+      /* The help modal fills the iframe; the iframe itself is full-page fixed +
+         transparent (styled in content.ts). While the guide is hidden HelpApp
+         renders null so the host page shows straight through. */
+      #root {
+        position: fixed;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- HelpApp (the onboarding/how-to modal) mounts into #root via main.tsx (createRoot). -->
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

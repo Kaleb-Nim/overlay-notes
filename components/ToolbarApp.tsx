@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   GRAB_TOGGLE,
+  OPEN_HELP,
   OVERLAY_READY,
   isCaptureState,
 } from '@/components/messages';
@@ -145,6 +146,13 @@ export function ToolbarApp() {
       ? 'Move Excalidraw toolbar to top'
       : 'Move Excalidraw toolbar to bottom';
 
+  // Quick 260708-i8q — request the how-to guide. The toolbar posts OPEN_HELP to the
+  // content script (WR-01 '*'), which forwards it into the help iframe that owns the
+  // guide's visibility. The toolbar never renders the guide itself.
+  const handleHelpClick = () => {
+    window.parent.postMessage({ type: OPEN_HELP }, '*');
+  };
+
   // Single-hue (green) two-state palette (06-UI-SPEC Color). Capturing is the
   // saturated solid fill; click-through is the SAME green muted with a dashed
   // border — the dashed outline IS the click-through affordance signal. No grey
@@ -249,6 +257,36 @@ export function ToolbarApp() {
       }}
     >
       <span aria-hidden="true">⇅</span>
+    </button>
+    {/* Quick 260708-i8q — the help "?" button: same visual language as the
+        move-toolbar control (rounded, subtle dark background, white glyph).
+        Clicking it posts OPEN_HELP to the content script, which forwards it into
+        the help iframe to re-open the how-to guide at any time. */}
+    <button
+      type="button"
+      onClick={handleHelpClick}
+      aria-label="Open the how-to guide"
+      title="Open the how-to guide"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '6px 10px',
+        borderRadius: 9999,
+        background: 'rgba(30, 41, 59, 0.75)',
+        border: '2px solid rgba(255, 255, 255, 0.35)',
+        color: '#ffffff',
+        fontFamily:
+          'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+        fontSize: 13,
+        fontWeight: 600,
+        lineHeight: 1,
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
+        cursor: 'pointer',
+        userSelect: 'none',
+      }}
+    >
+      <span aria-hidden="true">?</span>
     </button>
     </div>
   );
