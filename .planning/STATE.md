@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-07-06 after v1.0 milestone)
 Phase: Milestone v1.0 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-07-06 — Milestone v1.0 completed and archived
+Last activity: 2026-07-08 - Completed quick task 260708-i8q: Chrome Web Store publish prep + first-launch onboarding guide
 
 ## Performance Metrics
 
@@ -84,6 +84,7 @@ None yet.
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 260705-sna | Make the Excalidraw top toolbar and side panel slightly translucent and add option to move the toolbar (toolbar overlaps site nav links and steals/misses clicks) | 2026-07-05 | 0fb8039 | [260705-sna-make-the-excalidraw-top-toolbar-and-side](./quick/260705-sna-make-the-excalidraw-top-toolbar-and-side/) |
+| 260708-i8q | Prepare for Chrome Web Store publish + first-launch onboarding guide (tooltips, double-click to add text) | 2026-07-08 | aec76c6 | [260708-i8q-prepare-for-publish-to-chrome-web-store-](./quick/260708-i8q-prepare-for-publish-to-chrome-web-store-/) |
 
 ## Deferred Items
 
