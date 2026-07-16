@@ -1,45 +1,43 @@
 ---
 gsd_state_version: 1.0
 milestone: v1.0
-milestone_name: milestone
-current_phase: 04
-current_phase_name: v1-loop-closure-hardening
-status: executing
-stopped_at: ROADMAP.md and STATE.md created; REQUIREMENTS.md traceability populated (14/14 mapped)
-last_updated: "2026-06-28T09:10:31.968Z"
-last_activity: 2026-06-28
-last_activity_desc: Phase 04 execution started
+milestone_name: MVP
+current_phase: 0
+status: Awaiting next milestone
+stopped_at: v1.0 milestone closed and archived
+last_updated: "2026-07-06T13:29:35.153Z"
+last_activity: 2026-07-06
+last_activity_desc: Milestone v1.0 completed and archived
 progress:
-  total_phases: 4
-  completed_phases: 3
-  total_plans: 16
-  completed_plans: 13
-  percent: 75
+  total_phases: 6
+  completed_phases: 6
+  total_plans: 23
+  completed_plans: 23
+  percent: 100
+current_phase_name: seamless-always-on-annotate
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-06-25)
+See: .planning/PROJECT.md (updated 2026-07-06 after v1.0 milestone)
 
 **Core value:** Sketch freehand, Excalidraw-style notes over any webpage that stay anchored to the content as you scroll and reappear when you come back.
-**Current focus:** Phase 04 — v1-loop-closure-hardening
+**Current focus:** Planning next milestone (`/gsd-new-milestone`)
 
 ## Current Position
 
-Phase: 04 (v1-loop-closure-hardening) — EXECUTING
-Plan: 1 of 3
-Status: Executing Phase 04
-Last activity: 2026-06-28 — Phase 04 execution started
-
-Progress: [░░░░░░░░░░] 0%
+Phase: Milestone v1.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-07-08 - Completed quick task 260708-i8q: Chrome Web Store publish prep + first-launch onboarding guide
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 7
+- Total plans completed: 12
 - Average duration: —
 - Total execution time: 0 hours
 
@@ -49,6 +47,7 @@ Progress: [░░░░░░░░░░] 0%
 |-------|-------|-------|----------|
 | 01 | 3 | - | - |
 | 02 | 4 | - | - |
+| 06 | 5 | - | - |
 
 **Recent Trend:**
 
@@ -80,16 +79,34 @@ None yet.
 
 - [Phase 1]: Excalidraw + WXT createIframeUi integration is the primary unknown — the spike IS the research. Validate iframe scroll-sync latency and transparent-overlay CSS against real sites (fixed navbars, extreme z-index).
 
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260705-sna | Make the Excalidraw top toolbar and side panel slightly translucent and add option to move the toolbar (toolbar overlaps site nav links and steals/misses clicks) | 2026-07-05 | 0fb8039 | [260705-sna-make-the-excalidraw-top-toolbar-and-side](./quick/260705-sna-make-the-excalidraw-top-toolbar-and-side/) |
+| 260708-i8q | Prepare for Chrome Web Store publish + first-launch onboarding guide (tooltips, double-click to add text) | 2026-07-08 | aec76c6 | [260708-i8q-prepare-for-publish-to-chrome-web-store-](./quick/260708-i8q-prepare-for-publish-to-chrome-web-store-/) |
+
 ## Deferred Items
 
 Items acknowledged and carried forward from previous milestone close:
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| *(none)* | | | |
+| UX | Smart-passthrough UX consideration modifications (user-requested) + fix 3 acknowledged harness gaps: idle-passthrough not settling to 'none' (SC1), capture-on-tool/selection precondition (SC2), regrab-from-idle dead-end (SC3) — see 05-UAT.md Gaps | deferred to future phase | 2026-07-05 |
+| UAT | Phase 04 human-verify rows: MV3 popup UAT + real-SPA badge re-key (04-VERIFICATION.md) | open | 2026-06-29 |
+| UAT | Phase 03: 03-UAT.md — 6 pending scenarios (mode-toggle UAT; behavior superseded by Phase 6 single-mode) | acknowledged at v1.0 close | 2026-07-06 |
+| UAT | Phase 04: 04-UAT.md — 2 pending scenarios (MV3 popup rows, not Playwright-addressable) | acknowledged at v1.0 close | 2026-07-06 |
+| UAT | Phase 05: smart-passthrough-UAT.md — 4 pending human-verify rows (behavior superseded by Phase 6 single-mode) | acknowledged at v1.0 close | 2026-07-06 |
+| UAT | Phase 06: 06-UAT.md — 3 human-verify rows (non-Playwright-addressable) | acknowledged at v1.0 close | 2026-07-06 |
+| verification | Phase 03: 03-VERIFICATION.md status human_needed (MV3 popup + hotkey rows) | acknowledged at v1.0 close | 2026-07-06 |
+| verification | Phase 04: 04-VERIFICATION.md status human_needed (MV3 popup UAT + real-SPA badge re-key) | acknowledged at v1.0 close | 2026-07-06 |
 
 ## Session Continuity
 
-Last session: 2026-06-25
-Stopped at: ROADMAP.md and STATE.md created; REQUIREMENTS.md traceability populated (14/14 mapped)
-Resume file: None
+Last session: 2026-07-06
+Stopped at: v1.0 milestone closed and archived (tag v1.0)
+Resume file: none — start next milestone with /gsd-new-milestone
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone

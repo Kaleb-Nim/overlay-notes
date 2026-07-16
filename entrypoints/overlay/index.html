@@ -17,6 +17,22 @@
         position: fixed;
         inset: 0;
       }
+      /* Phase 6 (ANCH-03 / D1 Layer 3) — CSS-hide Excalidraw's pan/zoom
+         affordances. The viewport lock (capture-phase wheel interception + the
+         onChange scroll/zoom reassert guard in OverlayApp.tsx) is what actually
+         enforces ANCH-03; hiding these three controls just removes the cosmetic
+         invocation surface so the user is never offered a pan/zoom affordance that
+         would only snap back. Selectors verified in the installed 0.18.1 bundle;
+         these rules are iframe-scoped, so there is zero host-page CSS risk. */
+      [data-testid='toolbar-hand'] {
+        display: none !important;
+      }
+      .zoom-actions {
+        display: none !important;
+      }
+      .scroll-back-to-content {
+        display: none !important;
+      }
     </style>
   </head>
   <body>

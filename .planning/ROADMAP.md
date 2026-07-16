@@ -1,158 +1,35 @@
 # Roadmap: Overlay Notes
 
-## Overview
+## Milestones
 
-Overlay Notes ships as a Chrome MV3 extension that overlays a transparent Excalidraw sketch canvas on any webpage. The v1 journey is the **annotate → anchor → persist → restore** loop, built in strict dependency order. We first de-risk the single biggest unknown — mounting Excalidraw correctly inside a WXT-managed iframe overlay that survives real-world host-page CSS/JS/CSP — because every later phase stands on it. Next we get persistence structurally right (service-worker-owned IndexedDB, normalized-URL keying, sync-ready schema) before a single note is saved to the wrong place. Then we build the core value: drawings pinned to document coordinates that scroll with content, plus a clear annotate/browse mode toggle. Finally we close the loop with the discoverability and management surface (badge, popup, clear-all, per-tab state) and harden against real study sites. v1 is on-page only; dashboard, export, search, DOM-element anchoring, and cloud sync are deferred to later milestones.
+- ✅ **v1.0 MVP** — Phases 1-6 (shipped 2026-07-06) — [details](milestones/v1.0-ROADMAP.md)
 
 ## Phases
 
-**Phase Numbering:**
+<details>
+<summary>✅ v1.0 MVP (Phases 1-6) — SHIPPED 2026-07-06</summary>
 
-- Integer phases (1, 2, 3): Planned milestone work
-- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+- [x] Phase 1: Excalidraw Overlay Foundation (3/3 plans) — completed 2026-06-25
+- [x] Phase 2: Persistence Layer (4/4 plans) — completed 2026-06-25
+- [x] Phase 3: Anchoring & Mode Toggle (6/6 plans) — completed 2026-06-28
+- [x] Phase 4: V1 Loop Closure & Hardening (3/3 plans) — completed 2026-06-28
+- [x] Phase 5: Smart Passthrough & Shortcut Discoverability (2/2 plans) — completed 2026-06-29
+- [x] Phase 6: Seamless Always-On Annotate (5/5 plans) — completed 2026-07-06
 
-Decimal phases appear between their surrounding integers in numeric order.
+Full phase details: [milestones/v1.0-ROADMAP.md](milestones/v1.0-ROADMAP.md)
 
-- [x] **Phase 1: Excalidraw Overlay Foundation** - De-risk and stand up the transparent, isolated Excalidraw iframe overlay with the full sketch toolset, toggleable on/off (completed 2026-06-25)
-- [x] **Phase 2: Persistence Layer** - Service-worker-owned IndexedDB with normalized-URL keying and a sync-ready schema that auto-saves and auto-restores notes (completed 2026-06-25)
-- [x] **Phase 3: Anchoring & Mode Toggle** - Pin drawings to document coordinates so they scroll with content, with a clear annotate/browse mode switch (implementation complete; verification found gaps — MODE-01 toggle control + CR-01 hotkey) (completed 2026-06-28)
-- [x] **Phase 4: V1 Loop Closure & Hardening** - Badge, popup, clear-all, per-tab state, and real-site hardening to complete the v1 annotate-and-persist loop (completed 2026-06-28)
-
-## Phase Details
-
-### Phase 1: Excalidraw Overlay Foundation
-
-**Goal**: A user can summon a transparent, full-page Excalidraw sketch canvas over any website and draw with the complete hand-drawn toolset, with the overlay and host page never visually breaking each other.
-**Depends on**: Nothing (first phase)
-**Requirements**: OVL-01, OVL-02, SKETCH-01, SKETCH-02
-**Success Criteria** (what must be TRUE):
-
-  1. User can toggle the overlay on and off for the current tab via the extension icon and a keyboard shortcut, and it is off by default on a fresh page.
-  2. With the overlay on, user can sketch using the full Excalidraw toolset — freehand pen, rectangle/ellipse/diamond, lines, arrows, and text — in the hand-drawn aesthetic.
-  3. User can select, move, resize, erase/delete, change stroke color and width, and undo/redo, with these shortcuts scoped to the overlay rather than the host page.
-  4. The overlay renders correctly (menus, color picker, context menu, fonts) on both a permissive blog and a strict-CSP site (e.g. GitHub), online and offline, without the host page's CSS/JS breaking it or vice versa.
-
-**Plans**: 3 plans
-
-**Wave 1**
-
-- [x] 01-01-PLAN.md — WXT scaffold + manifest (action/commands/WAR) + background toggle relay + content-script createIframeUi transparent overlay
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 01-02-PLAN.md — Mount Excalidraw in the iframe with the full toolset + self-hosted fonts + EXCALIDRAW_ASSET_PATH + shortcut scoping
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 01-03-PLAN.md — Cross-site / strict-CSP (GitHub) / offline / z-index / shortcut-scoping validation pass (de-risk spike gate)
-
-**UI hint**: yes
-
-### Phase 2: Persistence Layer
-
-**Goal**: Notes the user draws are automatically saved to the extension's own storage and reappear when the user returns to the same page, with a data model ready for future cloud sync.
-**Depends on**: Phase 1
-**Requirements**: PERSIST-01, PERSIST-02, PERSIST-05, PERSIST-06
-**Success Criteria** (what must be TRUE):
-
-  1. As the user draws, annotations auto-save locally with no explicit save action.
-  2. Saved annotations are automatically restored when the user revisits the same page, matched by a normalized URL shared by save and restore, including across single-page-app navigations.
-  3. Notes live in the extension's own IndexedDB (visible under the chrome-extension origin in DevTools), so clearing a website's site data does not delete them, and they survive service-worker termination.
-  4. The stored data model includes sync-ready fields (stable element IDs, normalized URL key, timestamps, schema version) so cloud sync can be added later without a rewrite.
-
-**Plans**: 4 plans
-
-**Wave 1**
-
-- [x] 02-01-PLAN.md — Foundation: install Dexie + sync-ready Dexie store (lib/db.ts), single-source URL normalizer (lib/normalizeUrl.ts), serialize/restore wrappers (lib/serialize.ts), and the URL_PUSH message triad
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 02-02-PLAN.md — Content script: normalize the host URL + detect SPA navigation (no webNavigation perm) + send URL_PUSH to the iframe
-- [x] 02-03-PLAN.md — Iframe-owned DB: validated URL_PUSH receiver + onChange autosave (hash-gated debounce → db.notes.put) + initialData/updateScene restore
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 02-04-PLAN.md — End-to-end validation via chrome-extension-dev skill: save→restore, extension-origin DB (host-clear + SW-restart survival), SPA re-key
-
-**UI hint**: no
-
-### Phase 3: Anchoring & Mode Toggle
-
-**Goal**: Drawings stay pinned to the page content as it scrolls, and the user can cleanly switch between annotating the page and browsing through it.
-**Depends on**: Phase 2
-**Requirements**: ANCH-01, ANCH-02, MODE-01, MODE-02, MODE-03
-**Success Criteria** (what must be TRUE):
-
-  1. A sketch placed next to a paragraph stays beside that paragraph as the user scrolls, resizes the window, or zooms the browser.
-  2. Scrolling with notes present stays smooth with no noticeable jank and does not degrade the host page's performance.
-  3. User can switch between annotate mode (overlay captures pen/clicks) and browse mode (overlay is click-through) via a toolbar control and a keyboard shortcut, and the current mode is always visually obvious.
-  4. In browse mode, saved drawings stay visible while all clicks, scrolling, and text selection pass through to the underlying page, including on shortcut-heavy sites (e.g. Gmail, Notion).
-
-**Plans**: 6/6 plans complete
-
-**Wave 1**
-
-- [x] 03-01-PLAN.md — messages.ts SCROLL_SYNC + SET_MODE triads, and content-script scroll bridge (passive + rAF) + mode ownership (pointerEvents flip, SET_MODE, capture-phase Alt+Shift+E hotkey) + overlay-off listener teardown
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 03-02-PLAN.md — iframe consumer: SCROLL_SYNC → updateScene scroll-apply (captureUpdate NEVER) + re-prime after Phase-2 restore, and always-visible in-iframe annotate/browse indicator driven by SET_MODE
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 03-03-PLAN.md — chrome-extension-dev validation: anchor pin-correctness + smoothness, browse-mode click/wheel/text-selection pass-through on Gmail/Notion (settles the wheel-pass-through landmine), Alt+Shift+E no-collision, zoom-anchor at 80/100/150%
-
-**Gap Closure Wave 1** *(verification BLOCKER MODE-01 + critical CR-01)*
-
-- [x] 03-04-PLAN.md — REQUEST_MODE_TOGGLE message triad + new always-interactive toolbar entrypoint (entrypoints/toolbar/* + components/ToolbarApp.tsx: one accessible button = indicator + control) + toolbar.html web-accessible-resource
-
-**Gap Closure Wave 2** *(blocked on Gap Closure Wave 1)*
-
-- [x] 03-05-PLAN.md — content.ts: second toolbar iframe lifecycle + inbound REQUEST_MODE_TOGGLE → setMode (closes CR-01) + SET_MODE fan-out to both iframes; OverlayApp.tsx: capture-phase Alt+Shift+E forwarder + remove the now-redundant display-only badge
-
-**Gap Closure Wave 3** *(blocked on Gap Closure Wave 2)*
-
-- [x] 03-06-PLAN.md — anchor-mode-validate.cjs: new post-drawing keyboard-toggle (real canvas-focus path) + toolbar-click bidirectional scenarios + indicator read from the toolbar iframe; retained anchor/zoom/browse/hotkey regressions; re-queue the end-of-phase human-verify checklist
-
-**UI hint**: yes
-
-### Phase 4: V1 Loop Closure & Hardening
-
-**Goal**: The full annotate-save-close-reopen-restore loop is discoverable and manageable, and works reliably across real study sites.
-**Depends on**: Phase 3
-**Requirements**: PERSIST-03, PERSIST-04
-**Success Criteria** (what must be TRUE):
-
-  1. The extension icon shows a badge/indicator when the current page has saved notes, so restored notes are discoverable.
-  2. User can clear all annotations for the current page from the popup, with a confirmation step that prevents accidental loss.
-  3. The popup exposes the per-tab overlay toggle, the current mode indicator, and the clear-page action, with per-tab state that survives navigation.
-  4. The complete annotate-save-close-reopen-restore loop works on 5+ real study sites (e.g. arXiv, MDN, Wikipedia, Notion, GitHub), with the badge appearing and disappearing correctly.
-
-**Plans**: 3/3 plans complete
-
-**Wave 1**
-
-- [x] 04-01-PLAN.md — Foundation: 5 new message triads + guards (messages.ts) + hasNotes/deleteNote DB helpers (lib/db.ts)
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 04-02-PLAN.md — SW per-tab authority + badge (background.ts), content reportState + relays (content.ts), iframe NOTES_CHANGED + race-safe CLEAR_PAGE (OverlayApp.tsx), and the React popup (toggle + read-only mode indicator + clear-with-confirm)
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 04-03-PLAN.md — loop-validate.cjs harness: full annotate→save→close→reopen→restore loop + badge appear/disappear + popup + clear-race assertions across arXiv/MDN/Wikipedia/Notion/GitHub, plus the end-of-phase human-verify checklist
-
-**UI hint**: yes
+</details>
 
 ## Progress
 
-**Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4
+| Phase | Milestone | Plans Complete | Status | Completed |
+|-------|-----------|----------------|--------|-----------|
+| 1. Excalidraw Overlay Foundation | v1.0 | 3/3 | Complete | 2026-06-25 |
+| 2. Persistence Layer | v1.0 | 4/4 | Complete | 2026-06-25 |
+| 3. Anchoring & Mode Toggle | v1.0 | 6/6 | Complete | 2026-06-28 |
+| 4. V1 Loop Closure & Hardening | v1.0 | 3/3 | Complete | 2026-06-28 |
+| 5. Smart Passthrough & Shortcut Discoverability | v1.0 | 2/2 | Complete | 2026-06-29 |
+| 6. Seamless Always-On Annotate | v1.0 | 5/5 | Complete | 2026-07-06 |
 
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 1. Excalidraw Overlay Foundation | 3/3 | Complete    | 2026-06-25 |
-| 2. Persistence Layer | 4/4 | Complete    | 2026-06-25 |
-| 3. Anchoring & Mode Toggle | 6/6 | Complete   | 2026-06-26 |
-| 4. V1 Loop Closure & Hardening | 3/3 | Complete   | 2026-06-28 |
+---
+*Next milestone: run `/gsd-new-milestone` to define v-next requirements and phases.*
