@@ -6,6 +6,110 @@ import {
   isCaptureState,
 } from '@/components/messages';
 
+// Quick 260717 — Excalidraw's toolbar palette, distilled to the few tokens this
+// control needs so the overlay chrome reads as part of Excalidraw rather than a
+// bolted-on browser widget. Values mirror Excalidraw's own CSS custom props
+// (--color-primary, island bg/border, text greys) so the pill + island match the
+// canvas UI the user is already looking at.
+const EXC = {
+  primary: '#6965db', // --color-primary (the Excalidraw violet)
+  islandBg: '#ffffff', // --island-bg-color (light)
+  islandBorder: '#e9ecef',
+  chipBg: '#f1f0ff', // soft violet-tinted chip for the click-through state
+  chipBorder: '#b3b0e0',
+  textPrimary: '#1b1b1f',
+  textSecondary: '#495057',
+  textMuted: '#868e96',
+  hoverBg: '#f1f0ff', // --button-hover-bg (light violet wash)
+} as const;
+
+// Injected once into the toolbar iframe document. Inline styles can't express
+// :hover/:active, and Excalidraw's icon buttons live and die by their hover
+// wash — so the ghost icon buttons + the island get their interactive states
+// here. Scoped under `.on-` classes to avoid colliding with anything else in the
+// iframe (there is nothing else, but keep it hygienic).
+const TOOLBAR_CSS = `
+.on-island {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* Small margin so the soft drop shadow has room to render inside the iframe
+     box (content.ts sizes the iframe to fit island + margin + shadow). */
+  margin: 5px 7px;
+  padding: 4px;
+  border-radius: 12px;
+  background: ${EXC.islandBg};
+  border: 1px solid ${EXC.islandBorder};
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.01),
+    0 4px 6px -1px rgba(0, 0, 0, 0.08),
+    0 2px 4px -1px rgba(0, 0, 0, 0.04);
+  font-family: Assistant, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  width: fit-content;
+}
+.on-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms ease, border-color 120ms ease, filter 120ms ease;
+}
+.on-pill:hover { filter: brightness(0.97); }
+.on-pill:active { filter: brightness(0.94); }
+.on-hint {
+  opacity: 0.9;
+  font-weight: 500;
+  color: ${EXC.textMuted};
+}
+.on-kbd {
+  margin-left: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  color: ${EXC.textMuted};
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.on-kbd[data-capturing="true"] {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.92);
+}
+.on-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: ${EXC.textSecondary};
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms ease, color 120ms ease;
+}
+.on-icon-btn:hover {
+  background: ${EXC.hoverBg};
+  color: ${EXC.primary};
+}
+.on-icon-btn:active { background: #e4e2fb; }
+`;
+
 /**
  * ToolbarApp — the single always-interactive capture indicator/control.
  *
@@ -153,141 +257,90 @@ export function ToolbarApp() {
     window.parent.postMessage({ type: OPEN_HELP }, '*');
   };
 
-  // Single-hue (green) two-state palette (06-UI-SPEC Color). Capturing is the
-  // saturated solid fill; click-through is the SAME green muted with a dashed
-  // border — the dashed outline IS the click-through affordance signal. No grey
-  // browse state exists anymore.
-  const background = capturing
-    ? 'rgba(34, 139, 84, 0.95)'
-    : 'rgba(34, 139, 84, 0.35)'; // muted green so the user sees WHY clicks pass through
-  const border = capturing
-    ? '2px solid #16a34a'
-    : '2px dashed #16a34a'; // dashed outline = the click-through affordance
+  // Quick 260717 — Excalidraw-style two-state pill. The capture state is now
+  // rendered in Excalidraw's own visual language instead of the old green
+  // browser-y pill: CAPTURING is the saturated Excalidraw primary (#6965db) with
+  // white text; CLICK-THROUGH is a soft light chip with a dashed border — the
+  // dashed outline still IS the click-through affordance signal (kept from the
+  // 06-UI-SPEC two-state contract, just recoloured to match the canvas chrome).
+  const pillBackground = capturing ? EXC.primary : EXC.chipBg;
+  const pillBorder = capturing
+    ? `1px solid ${EXC.primary}`
+    : `1.5px dashed ${EXC.chipBorder}`; // dashed outline = click-through affordance
+  const pillColor = capturing ? '#ffffff' : EXC.textSecondary;
   const glyph = capturing ? '✏️' : '⤓';
   const label = capturing ? 'Annotate' : 'Click-through';
 
   return (
-    // Quick 260705-sna — a compact flex row: the grab/release pill + the
-    // move-toolbar icon button. The iframe box (content.ts) was widened to fit
-    // both; unused width stays invisible (transparent background).
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-    <button
-      type="button"
-      onClick={handleClick}
-      aria-label={ariaLabel}
-      // Canonical combo for assistive tech, independent of the displayed glyph.
-      aria-keyshortcuts="Alt+Shift+E"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 6,
-        padding: '6px 12px',
-        borderRadius: 9999,
-        background,
-        border,
-        color: '#ffffff',
-        fontFamily:
-          'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        fontSize: 13,
-        fontWeight: 600,
-        lineHeight: 1,
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
-        cursor: 'pointer',
-        userSelect: 'none',
-      }}
-    >
-      <span aria-hidden="true">{glyph}</span>
-      <span>{label}</span>
-      {/* Micro-hint shown only when click-through: tells the user the button
-          grabs the canvas (Pitfall 7 / O5). Decorative — the action is in
-          aria-label. */}
-      {!capturing && (
-        <span aria-hidden="true" style={{ opacity: 0.85, fontWeight: 500 }}>
-          click to grab
-        </span>
-      )}
-      {/* Platform-aware shortcut hint (D4 / MODE-05), muted, decorative — the
-          canonical combo is on aria-keyshortcuts. */}
-      <kbd
-        aria-hidden="true"
-        style={{
-          marginLeft: 'auto',
-          padding: '2px 6px',
-          borderRadius: 6,
-          background: 'rgba(255, 255, 255, 0.18)',
-          border: '1px solid rgba(255, 255, 255, 0.35)',
-          fontFamily:
-            'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-          fontSize: 11,
-          fontWeight: 600,
-          lineHeight: 1.2,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {shortcutHint}
-      </kbd>
-    </button>
-    {/* Quick 260705-sna — the move-toolbar control: same visual language as the
-        pill (rounded, subtle background) but compact/icon-only. Clicking it
-        writes the toggled `toolbarPosition` to browser.storage.local; the
-        overlay iframe reacts via storage.onChanged (class flip + rect
-        re-measure) and this button's label follows via its own listener. */}
-    <button
-      type="button"
-      onClick={handleMoveClick}
-      aria-label={moveAriaLabel}
-      title={moveAriaLabel}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '6px 10px',
-        borderRadius: 9999,
-        background: 'rgba(30, 41, 59, 0.75)',
-        border: '2px solid rgba(255, 255, 255, 0.35)',
-        color: '#ffffff',
-        fontFamily:
-          'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        fontSize: 13,
-        fontWeight: 600,
-        lineHeight: 1,
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
-        cursor: 'pointer',
-        userSelect: 'none',
-      }}
-    >
-      <span aria-hidden="true">⇅</span>
-    </button>
-    {/* Quick 260708-i8q — the help "?" button: same visual language as the
-        move-toolbar control (rounded, subtle dark background, white glyph).
-        Clicking it posts OPEN_HELP to the content script, which forwards it into
-        the help iframe to re-open the how-to guide at any time. */}
-    <button
-      type="button"
-      onClick={handleHelpClick}
-      aria-label="Open the how-to guide"
-      title="Open the how-to guide"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '6px 10px',
-        borderRadius: 9999,
-        background: 'rgba(30, 41, 59, 0.75)',
-        border: '2px solid rgba(255, 255, 255, 0.35)',
-        color: '#ffffff',
-        fontFamily:
-          'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        fontSize: 13,
-        fontWeight: 600,
-        lineHeight: 1,
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
-        cursor: 'pointer',
-        userSelect: 'none',
-      }}
-    >
-      <span aria-hidden="true">?</span>
-    </button>
-    </div>
+    // Quick 260717 — the controls now live inside an Excalidraw "island": a
+    // white rounded panel with a soft layered shadow and a hairline border,
+    // matching the look of Excalidraw's own toolbars. The row holds the
+    // grab/release pill + the move-toolbar icon button + the help icon button.
+    // The iframe box (content.ts) is transparent, so only this island paints.
+    <>
+      <style>{TOOLBAR_CSS}</style>
+      <div className="on-island">
+        <button
+          type="button"
+          onClick={handleClick}
+          aria-label={ariaLabel}
+          // Canonical combo for assistive tech, independent of the displayed glyph.
+          aria-keyshortcuts="Alt+Shift+E"
+          className="on-pill"
+          style={{
+            background: pillBackground,
+            border: pillBorder,
+            color: pillColor,
+          }}
+        >
+          <span aria-hidden="true">{glyph}</span>
+          <span>{label}</span>
+          {/* Micro-hint shown only when click-through: tells the user the button
+              grabs the canvas (Pitfall 7 / O5). Decorative — the action is in
+              aria-label. */}
+          {!capturing && (
+            <span aria-hidden="true" className="on-hint">
+              click to grab
+            </span>
+          )}
+          {/* Platform-aware shortcut hint (D4 / MODE-05), muted, decorative — the
+              canonical combo is on aria-keyshortcuts. */}
+          <kbd
+            aria-hidden="true"
+            className="on-kbd"
+            data-capturing={capturing ? 'true' : 'false'}
+          >
+            {shortcutHint}
+          </kbd>
+        </button>
+        {/* Quick 260705-sna — the move-toolbar control, now an Excalidraw-style
+            ghost icon button (transparent, subtle hover fill). Clicking it writes
+            the toggled `toolbarPosition` to browser.storage.local; the overlay
+            iframe reacts via storage.onChanged (class flip + rect re-measure) and
+            this button's label follows via its own listener. */}
+        <button
+          type="button"
+          onClick={handleMoveClick}
+          aria-label={moveAriaLabel}
+          title={moveAriaLabel}
+          className="on-icon-btn"
+        >
+          <span aria-hidden="true">⇅</span>
+        </button>
+        {/* Quick 260708-i8q — the help "?" button: same Excalidraw ghost
+            icon-button language as the move control. Clicking it posts OPEN_HELP
+            to the content script, which forwards it into the help iframe to
+            re-open the how-to guide at any time. */}
+        <button
+          type="button"
+          onClick={handleHelpClick}
+          aria-label="Open the how-to guide"
+          title="Open the how-to guide"
+          className="on-icon-btn"
+        >
+          <span aria-hidden="true">?</span>
+        </button>
+      </div>
+    </>
   );
 }

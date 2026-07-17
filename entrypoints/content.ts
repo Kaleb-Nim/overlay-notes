@@ -848,15 +848,17 @@ export default defineContentScript({
           toolbarIframe = iframe;
           Object.assign(iframe.style, {
             position: 'fixed',
-            top: '12px',
-            right: '12px',
-            // Widened to fit the ⌥⇧E hint + the pill's 2-state label + the
-            // move-toolbar (⇅) button (quick 260705-sna) + the help "?" button
-            // (quick 260708-i8q). Kept as tight as the content allows: the iframe
-            // background is transparent but its pointerEvents is 'auto', so unused
-            // width would be a dead click-blocking strip.
-            width: '340px',
-            height: '46px',
+            top: '8px',
+            right: '8px',
+            // Sized to the Excalidraw-style island (quick 260717): the pill's
+            // 2-state label + ⌥⇧E hint + the move-toolbar (⇅) button (quick
+            // 260705-sna) + the help "?" button (quick 260708-i8q), plus the
+            // island's own margin/padding and the soft drop shadow's bleed. Kept
+            // as tight as the content allows: the iframe background is transparent
+            // but its pointerEvents is 'auto', so unused width would be a dead
+            // click-blocking strip.
+            width: '372px',
+            height: '58px',
             border: '0',
             margin: '0',
             background: 'transparent',
