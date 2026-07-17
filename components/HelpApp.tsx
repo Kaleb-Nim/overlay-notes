@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   HELP_STATE,
-  OPEN_HELP,
   TRY_TEXT,
   isOpenHelp,
   isTextCreated,
