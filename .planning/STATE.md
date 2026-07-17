@@ -86,6 +86,7 @@ None yet.
 | 260705-sna | Make the Excalidraw top toolbar and side panel slightly translucent and add option to move the toolbar (toolbar overlaps site nav links and steals/misses clicks) | 2026-07-05 | 0fb8039 | [260705-sna-make-the-excalidraw-top-toolbar-and-side](./quick/260705-sna-make-the-excalidraw-top-toolbar-and-side/) |
 | 260708-i8q | Prepare for Chrome Web Store publish + first-launch onboarding guide (tooltips, double-click to add text) | 2026-07-08 | aec76c6 | [260708-i8q-prepare-for-publish-to-chrome-web-store-](./quick/260708-i8q-prepare-for-publish-to-chrome-web-store-/) |
 | 260717 | Restyle the always-on capture toolbar into an Excalidraw-style island (violet pill, ghost icon buttons) — first-paint UI looked ugly/green | 2026-07-17 | 4e113fa | [20260717-excalidraw-toolbar-restyle](./quick/20260717-excalidraw-toolbar-restyle/) |
+| 260717-wmz | Emphasize double-click-to-add-text in first-launch onboarding as an interactive "Try it now" step (callout card + looping cursor demo, coach-mark on the real canvas, real-gesture success confirmation; first-run only, optional nudge) | 2026-07-17 | cc3c823 | [260717-wmz-emphasize-double-click-to-add-text-in-fi](./quick/260717-wmz-emphasize-double-click-to-add-text-in-fi/) |
 
 ## Deferred Items
 
