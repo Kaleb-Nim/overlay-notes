@@ -11,7 +11,9 @@ import {
   isOpenHelp,
   isOverlayReady,
   isReleaseGrab,
+  isTextCreated,
   isToggleOverlay,
+  isTryText,
   isUiHover,
   isUiRects,
   isWheelForward,
@@ -20,7 +22,9 @@ import {
   REPORT_STATE,
   SCROLL_SYNC,
   SELECT_ELEMENT,
+  TEXT_CREATED,
   TOOL_HOTKEY,
+  TRY_TEXT,
   URL_PUSH,
   type CaptureStateMessage,
   type CreateTextMessage,
@@ -764,6 +768,29 @@ export default defineContentScript({
           if (helpIframe) {
             helpIframe.style.pointerEvents = event.data.open ? 'auto' : 'none';
           }
+        } else if (
+          isTryText(event.data) &&
+          event.source === helpIframe?.contentWindow
+        ) {
+          // Quick 260717-wmz — the first-run guide's "Try it now" button. Only the
+          // help iframe emits TRY_TEXT. Reuse the EXISTING idempotent grab path (the
+          // same one the dblclick miss/hit branches use): set the one-shot latch and
+          // apply the derived capture, so the capture pill flips to Annotate — do NOT
+          // call handleGrabToggle (a flip that could release) and do NOT invent a new
+          // capture message. Then forward the arm request into the overlay iframe so
+          // it starts watching for the user's first text-created gesture.
+          grabLatch = true;
+          applyCapture();
+          currentIframe?.contentWindow?.postMessage({ type: TRY_TEXT }, '*');
+        } else if (
+          isTextCreated(event.data) &&
+          event.source === currentIframe?.contentWindow
+        ) {
+          // Quick 260717-wmz — the overlay's baseline-diffed detector fired (a new
+          // text element appeared after the arm). Only the overlay iframe emits
+          // TEXT_CREATED; relay it into the help iframe, which swaps its coach-mark
+          // to the auto-fading success confirmation.
+          helpIframe?.contentWindow?.postMessage({ type: TEXT_CREATED }, '*');
         }
       };
       stopIframeMessages?.();

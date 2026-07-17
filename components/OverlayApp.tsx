@@ -18,9 +18,11 @@ import {
   isSelectElement,
   isToolHotkey,
   isUrlPush,
+  isTryText,
   NOTES_CHANGED,
   OVERLAY_READY,
   RELEASE_GRAB,
+  TEXT_CREATED,
   UI_HOVER,
   UI_RECTS,
   UI_RECTS_MAX,
@@ -262,6 +264,17 @@ export function OverlayApp() {
   // script's forceCapture latch covers t=0 so a fresh overlay is still 'auto'.
   const lastWantsCaptureRef = useRef(false);
 
+  // Quick 260717-wmz — first-run "Try it now" text-created detector. `textWatchArmedRef`
+  // is armed ONLY by an inbound TRY_TEXT (the onboarding nudge); `textWatchBaselineRef`
+  // snapshots the ids of the text elements present at arm time. The detector fires
+  // exactly once — when onChange sees a genuinely NEW (not-in-baseline), non-deleted
+  // text element — then disarms and posts TEXT_CREATED. Both guards are what stop a
+  // returning-to-a-saved-page load (which restores existing text) from ever false-firing:
+  // the watcher is never armed on a plain load, and even if armed, load-restored ids are
+  // in the baseline (and restores never reach the detection point — see onChange).
+  const textWatchArmedRef = useRef(false);
+  const textWatchBaselineRef = useRef<Set<string>>(new Set());
+
   // Re-key epoch + in-flight guard (CR-01). `rekeyEpochRef` is a monotonically
   // increasing token bumped on every URL_PUSH that actually changes the key.
   // `isRestoringRef` is true from the moment a re-key is accepted until the new
@@ -491,6 +504,27 @@ export function OverlayApp() {
     const hash = hashElementsVersion(elements);
     if (hash === lastHashRef.current) return; // pointer move / no structural change
     lastHashRef.current = hash;
+
+    // Quick 260717-wmz — first-run text-created detection. Placed AFTER the
+    // hash-change gate (so it only runs on genuine structural scene changes) and
+    // AFTER the `isRestoringRef` early-return above (so a programmatic load-restore
+    // — which resets lastHashRef and returns early — can NEVER reach here). Combined
+    // with the arm-only + baseline-diff guards, this guarantees returning to a page
+    // with saved text notes never false-fires the success confirmation. When armed,
+    // scan for the first NON-baseline, non-deleted text element; on a match, disarm
+    // (fire exactly once) and report TEXT_CREATED to the content script ('*' per WR-01).
+    if (textWatchArmedRef.current) {
+      const created = elements.some(
+        (el) =>
+          el.type === 'text' &&
+          !el.isDeleted &&
+          !textWatchBaselineRef.current.has(el.id),
+      );
+      if (created) {
+        textWatchArmedRef.current = false;
+        window.parent?.postMessage({ type: TEXT_CREATED }, '*');
+      }
+    }
 
     // Phase 6 (D3) — piggyback the ELEMENT_BOUNDS producer on the SAME hash-change
     // gate as autosave: bounds only change when the scene structurally changes, so
@@ -808,6 +842,24 @@ export function OverlayApp() {
         });
         // Anti-flap sync-point (also a deterministic reassert — Pitfall 1).
         reassertCaptureIntent();
+        return;
+      }
+
+      // Quick 260717-wmz — TRY_TEXT: arm the first-run text-created detector. The
+      // content script (relaying the help guide's "Try it now" press) has already
+      // grabbed the canvas; here we snapshot the ids of the CURRENT non-deleted text
+      // elements as the baseline and arm the watcher. The onChange detector then
+      // fires TEXT_CREATED on the first NEW text id (see onChange). Reading the live
+      // scene at arm time (not at load) is what makes the success confirmation track
+      // the user's REAL gesture and never a load-restored note.
+      if (isTryText(event.data)) {
+        const els = apiRef.current?.getSceneElements() ?? [];
+        textWatchBaselineRef.current = new Set(
+          els
+            .filter((el) => el.type === 'text' && !el.isDeleted)
+            .map((el) => el.id),
+        );
+        textWatchArmedRef.current = true;
         return;
       }
 
