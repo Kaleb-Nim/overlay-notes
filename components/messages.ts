@@ -848,6 +848,65 @@ export function isHelpState(msg: unknown): msg is HelpStateMessage {
 }
 
 /**
+ * Quick 260717-wmz — TRY_TEXT. A payload-less "user pressed Try it now" request.
+ * Two hops share the ONE message type (mirroring OPEN_HELP): (1) help iframe ->
+ * content script (the first-run guide's "Try it now" button press), and (2)
+ * content script -> overlay iframe (arm the text-created watcher). It carries no
+ * payload — the request itself is the whole signal — so the guard is SHAPE-ONLY
+ * (mirrors isOpenHelp / isOverlayReady). Each consumer additionally gates on the
+ * expected `event.source` before acting (WR-02): the content script trusts it only
+ * from the help iframe; the overlay iframe trusts it only from `window.parent`.
+ */
+export const TRY_TEXT = 'TRY_TEXT' as const;
+
+export interface TryTextMessage {
+  type: typeof TRY_TEXT;
+}
+
+/**
+ * Type guard for the try-it-now request. Shape-only check (no payload), matching
+ * the postMessage trust posture: the receiver reacts by grabbing/arming a view it
+ * already owns; it never trusts payload data from this message.
+ */
+export function isTryText(msg: unknown): msg is TryTextMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === TRY_TEXT
+  );
+}
+
+/**
+ * Quick 260717-wmz — TEXT_CREATED. A payload-less "a new user text element was
+ * created" report. Two hops share the ONE message type (mirroring TRY_TEXT): (1)
+ * overlay iframe -> content script (the baseline-diffed detector fired), and (2)
+ * content script -> help iframe (swap the coach-mark to the success confirmation).
+ * It carries no payload — the report itself is the whole signal — so the guard is
+ * SHAPE-ONLY (mirrors isTryText / isOverlayReady). Each consumer additionally gates
+ * on the expected `event.source` before acting (WR-02): the content script trusts
+ * it only from the overlay iframe; the help iframe trusts it only from
+ * `window.parent`.
+ */
+export const TEXT_CREATED = 'TEXT_CREATED' as const;
+
+export interface TextCreatedMessage {
+  type: typeof TEXT_CREATED;
+}
+
+/**
+ * Type guard for the text-created report. Shape-only check (no payload), matching
+ * the postMessage trust posture: the receiver reacts by swapping a view it already
+ * owns; it never trusts payload data from this message.
+ */
+export function isTextCreated(msg: unknown): msg is TextCreatedMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === TEXT_CREATED
+  );
+}
+
+/**
  * TabStateView: the shared, typed reply shape for GET_TAB_STATE. Declared here
  * (the pure types/guards module) so the popup (PopupApp.tsx) and the service
  * worker (background.ts) agree on one contract for the per-tab snapshot the popup
