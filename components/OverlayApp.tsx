@@ -8,10 +8,12 @@ import { db, type NoteRecord } from '@/lib/db';
 import { sceneToInitialData, serializeScene } from '@/lib/serialize';
 import {
   isClearPage,
+  isPdfViewerMode,
   isScrollSync,
   isUrlPush,
   NOTES_CHANGED,
   OVERLAY_READY,
+  PDF_SCROLL_REQUEST,
   REQUEST_MODE_TOGGLE,
 } from '@/components/messages';
 
@@ -332,6 +334,10 @@ export function OverlayApp() {
       // window.parent` (here) AND the per-message shape/payload guard (below).
       if (event.source !== window.parent) return;
 
+      if (isPdfViewerMode(event.data)) {
+        return;
+      }
+
       // Phase-3 SCROLL_SYNC (ANCH-01/02): translate the live Excalidraw scene so
       // element document coordinates stay glued to the page. When the host scrolls
       // DOWN by y, the scene content must move UP by y to track its paragraph, so
@@ -423,6 +429,20 @@ export function OverlayApp() {
     }
     window.addEventListener('keydown', onModeHotkey, true);
 
+    function onPdfWheel(event: WheelEvent) {
+      event.preventDefault();
+      event.stopPropagation();
+      window.parent?.postMessage(
+        {
+          type: PDF_SCROLL_REQUEST,
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+        },
+        '*',
+      );
+    }
+    window.addEventListener('wheel', onPdfWheel, { capture: true, passive: false });
+
     // Handshake: tell the content script we are now listening so it (re)sends the
     // page key. The content script's single onMount URL_PUSH races this React
     // mount and is normally lost (this listener attaches after it fires), which
@@ -435,6 +455,7 @@ export function OverlayApp() {
     return () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('keydown', onModeHotkey, true);
+      window.removeEventListener('wheel', onPdfWheel, true);
       // Flush any pending save on unmount so the last strokes survive the
       // overlay being torn down.
       writePendingSave(currentKeyRef.current);

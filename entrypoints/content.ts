@@ -3,6 +3,7 @@ import {
   isClearPage,
   isNotesChanged,
   isOverlayReady,
+  isPdfScrollRequest,
   isRequestModeToggle,
   isToggleOverlay,
   REPORT_STATE,
@@ -320,6 +321,15 @@ export default defineContentScript({
         if (isOverlayReady(event.data)) {
           sendUrlPush();
           postModeToIframes(mode);
+        } else if (
+          event.source === currentIframe?.contentWindow &&
+          isPdfScrollRequest(event.data)
+        ) {
+          window.scrollBy({
+            left: event.data.deltaX,
+            top: event.data.deltaY,
+            behavior: 'instant',
+          });
         } else if (isRequestModeToggle(event.data)) {
           setMode(mode === 'annotate' ? 'browse' : 'annotate');
         } else if (

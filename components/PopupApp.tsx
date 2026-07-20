@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from 'react';
 import {
   CLEAR_PAGE,
   GET_TAB_STATE,
+  OPEN_LOCAL_PDF,
   TOGGLE_OVERLAY_FROM_POPUP,
   type TabStateView,
 } from '@/components/messages';
@@ -61,6 +62,11 @@ export function PopupApp() {
     setSt((prev) => (prev ? { ...prev, hasNotes: false } : prev));
   }
 
+  function onOpenLocalPdf() {
+    void browser.runtime.sendMessage({ type: OPEN_LOCAL_PDF });
+    window.close();
+  }
+
   if (st === null) {
     return <div style={panelStyle}>Loading…</div>;
   }
@@ -71,9 +77,17 @@ export function PopupApp() {
     <div style={panelStyle}>
       <div style={headerStyle}>Overlay Notes</div>
 
-      <button type="button" style={buttonStyle} onClick={onToggle}>
-        {st.overlayOn ? 'Turn overlay off' : 'Turn overlay on'}
-      </button>
+      {st.localPdfUrl ? (
+        <button type="button" style={buttonStyle} onClick={onOpenLocalPdf}>
+          Open PDF with Overlay Notes
+        </button>
+      ) : null}
+
+      {!st.localPdfUrl ? (
+        <button type="button" style={buttonStyle} onClick={onToggle}>
+          {st.overlayOn ? 'Turn overlay off' : 'Turn overlay on'}
+        </button>
+      ) : null}
 
       <div style={rowStyle}>
         <span style={labelStyle}>Mode</span>

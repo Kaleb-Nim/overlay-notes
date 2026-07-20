@@ -17,6 +17,7 @@ export default defineConfig({
     // matches: ['<all_urls>'] covers injection; messaging the active tab needs
     // no broad host permission, no `tabs`/`scripting`.
     permissions: ['activeTab'],
+    host_permissions: ['file:///*'],
     commands: {
       'toggle-overlay': {
         suggested_key: {

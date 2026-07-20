@@ -4,9 +4,12 @@ import {
   isClearPage,
   isGetTabState,
   isNotesChanged,
+  isOpenLocalPdf,
   isReportState,
   isToggleOverlayFromPopup,
   TOGGLE_OVERLAY,
+  TOGGLE_PDF_VIEWER,
+  CLEAR_PDF_VIEWER,
   type TabStateView,
 } from '@/components/messages';
 
@@ -41,6 +44,7 @@ export default defineBackground(() => {
     hasNotes: boolean;
     overlayOn: boolean;
     mode: 'annotate' | 'browse';
+    isPdfViewer: boolean;
   }
 
   // OD-3: in-memory per-tab Map (no chrome.storage, no `storage` permission).
@@ -63,10 +67,17 @@ export default defineBackground(() => {
   async function toggleActiveTab() {
     const tabId = await getActiveTabId();
     if (tabId != null) {
-      void browser.tabs.sendMessage(tabId, { type: TOGGLE_OVERLAY });
+      const s = state.get(tabId);
+      if (s?.isPdfViewer) {
+        void browser.runtime.sendMessage({
+          type: TOGGLE_PDF_VIEWER,
+          normalizedUrl: s.normalizedUrl,
+        });
+      } else {
+        void browser.tabs.sendMessage(tabId, { type: TOGGLE_OVERLAY });
+      }
       // Best-effort optimistic flip; the content script's post-toggle
       // reportState() is the authoritative correction.
-      const s = state.get(tabId);
       if (s) s.overlayOn = !s.overlayOn;
     }
   }
@@ -92,6 +103,7 @@ export default defineBackground(() => {
         overlayOn: msg.overlayOn,
         mode: msg.mode,
         hasNotes: has,
+        isPdfViewer: sender.url?.includes('/pdf-viewer.html') ?? false,
       });
       await browser.action.setBadgeText({ tabId, text: has ? '●' : '' });
       return;
@@ -113,6 +125,8 @@ export default defineBackground(() => {
     // POPUP-ORIGIN (no sender.tab): the active tab's snapshot for the popup.
     if (isGetTabState(msg) && !sender.tab) {
       const tabId = await getActiveTabId();
+      const tab = tabId != null ? await browser.tabs.get(tabId) : undefined;
+      const localPdfUrl = isLocalPdfUrl(tab?.url) ? tab?.url ?? null : null;
       const s = tabId != null ? state.get(tabId) : undefined;
       if (s) {
         // Pitfall 4 cold-Map self-heal: re-read hasNotes live so a stale Map
@@ -123,6 +137,8 @@ export default defineBackground(() => {
           hasNotes: has,
           overlayOn: s.overlayOn,
           mode: s.mode,
+          localPdfUrl,
+          isPdfViewer: s.isPdfViewer,
         } satisfies TabStateView;
       }
       // No URL known yet (cold SW, content not yet reported) — neutral default.
@@ -131,7 +147,20 @@ export default defineBackground(() => {
         hasNotes: false,
         overlayOn: false,
         mode: 'annotate',
+        localPdfUrl,
+        isPdfViewer: false,
       } satisfies TabStateView;
+    }
+
+    if (isOpenLocalPdf(msg) && !sender.tab) {
+      const tabId = await getActiveTabId();
+      const tab = tabId != null ? await browser.tabs.get(tabId) : undefined;
+      if (!isLocalPdfUrl(tab?.url)) return;
+      const viewerUrl = browser.runtime.getURL(
+        `/pdf-viewer.html?src=${encodeURIComponent(tab.url)}`,
+      );
+      await browser.tabs.update(tabId, { url: viewerUrl });
+      return;
     }
 
     // POPUP-ORIGIN: toggle the overlay on the active tab (OD-4, distinct from the
@@ -149,7 +178,13 @@ export default defineBackground(() => {
       const tabId = await getActiveTabId();
       if (tabId == null) return;
       const s = state.get(tabId);
-      if (s?.overlayOn) {
+      if (s?.isPdfViewer && s.normalizedUrl) {
+        await deleteNote(s.normalizedUrl);
+        void browser.runtime.sendMessage({
+          type: CLEAR_PDF_VIEWER,
+          normalizedUrl: s.normalizedUrl,
+        });
+      } else if (s?.overlayOn) {
         void browser.tabs.sendMessage(tabId, { type: CLEAR_PAGE });
       } else if (s?.normalizedUrl) {
         await deleteNote(s.normalizedUrl);
@@ -164,6 +199,15 @@ export default defineBackground(() => {
   // db dependency is the singleton + deleteNote).
   async function hasNotesLive(url: string): Promise<boolean> {
     return (((await db.notes.get(url))?.elementCount) ?? 0) > 0;
+  }
+
+  function isLocalPdfUrl(url: string | undefined): url is string {
+    if (!url?.startsWith('file://')) return false;
+    try {
+      return new URL(url).pathname.toLowerCase().endsWith('.pdf');
+    } catch {
+      return false;
+    }
   }
 
   // Re-assert the badge from the cached Map on tab switch (no DB hit). A tab with

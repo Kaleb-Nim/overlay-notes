@@ -322,9 +322,82 @@ export function isToggleOverlayFromPopup(
  * T-04-02): a host page cannot originate a popup-authenticated CLEAR_PAGE.
  */
 export const CLEAR_PAGE = 'CLEAR_PAGE' as const;
+export const OPEN_LOCAL_PDF = 'OPEN_LOCAL_PDF' as const;
+export const CLEAR_PDF_VIEWER = 'CLEAR_PDF_VIEWER' as const;
+export const PDF_VIEWER_MODE = 'PDF_VIEWER_MODE' as const;
+export const PDF_SCROLL_REQUEST = 'PDF_SCROLL_REQUEST' as const;
+export const TOGGLE_PDF_VIEWER = 'TOGGLE_PDF_VIEWER' as const;
 
 export interface ClearPageMessage {
   type: typeof CLEAR_PAGE;
+}
+
+export interface OpenLocalPdfMessage {
+  type: typeof OPEN_LOCAL_PDF;
+}
+
+export interface ClearPdfViewerMessage {
+  type: typeof CLEAR_PDF_VIEWER;
+  normalizedUrl: string;
+}
+
+export interface PdfScrollRequestMessage {
+  type: typeof PDF_SCROLL_REQUEST;
+  deltaX: number;
+  deltaY: number;
+}
+
+export interface TogglePdfViewerMessage {
+  type: typeof TOGGLE_PDF_VIEWER;
+  normalizedUrl: string;
+}
+
+export function isOpenLocalPdf(msg: unknown): msg is OpenLocalPdfMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === OPEN_LOCAL_PDF
+  );
+}
+
+export function isClearPdfViewer(msg: unknown): msg is ClearPdfViewerMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === CLEAR_PDF_VIEWER &&
+    typeof (msg as { normalizedUrl?: unknown }).normalizedUrl === 'string'
+  );
+}
+
+export function isPdfViewerMode(msg: unknown): boolean {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === PDF_VIEWER_MODE
+  );
+}
+
+export function isPdfScrollRequest(
+  msg: unknown,
+): msg is PdfScrollRequestMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === PDF_SCROLL_REQUEST &&
+    typeof (msg as { deltaX?: unknown }).deltaX === 'number' &&
+    typeof (msg as { deltaY?: unknown }).deltaY === 'number'
+  );
+}
+
+export function isTogglePdfViewer(
+  msg: unknown,
+): msg is TogglePdfViewerMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === TOGGLE_PDF_VIEWER &&
+    typeof (msg as { normalizedUrl?: unknown }).normalizedUrl === 'string'
+  );
 }
 
 /**
@@ -350,4 +423,6 @@ export interface TabStateView {
   hasNotes: boolean;
   overlayOn: boolean;
   mode: 'annotate' | 'browse';
+  localPdfUrl: string | null;
+  isPdfViewer: boolean;
 }
