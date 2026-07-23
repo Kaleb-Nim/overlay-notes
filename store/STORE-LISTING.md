@@ -43,46 +43,43 @@ Draw, annotate & handwrite notes on any webpage while you study. Notes pin to th
 ## Detailed description (≤16,000 chars)
 
 ```
-Overlay Notes turns passive web reading into active annotation.
+Draw, annotate, and highlight notes on any webpage while you study. Overlay Notes is a Chrome extension that puts a transparent, Excalidraw-style sketch canvas on top of any website, so you can handwrite, circle, and draw arrows directly on the page.
 
-WHAT IT IS
-Overlay Notes drops a transparent, Excalidraw-style sketch canvas on top of any
-website. Use the full Excalidraw toolset — freehand pen, shapes, arrows, and
-hand-drawn text — to mark up a page directly over the content. Your sketches are
-pinned to the page so they scroll with it, and they're saved per page locally,
-reappearing automatically whenever you return to that URL.
+Your notes pin to the content and scroll with it, save automatically per page, and reappear the next time you open that URL. Everything stays on your device.
 
-WHAT IT SOLVES
-When you study articles and docs on the web, the page is passive — you can read it
-but you can't think on top of it. Most annotation extensions only give you a sticky
-note off to the side, or a clunky drawing tool that fights you. Overlay Notes lets
-you highlight, circle, arrow, and write in the margins directly on the words
-themselves — the way you'd annotate a printed page.
+WHAT YOU CAN DO
+• Draw freehand on any webpage — pen, rectangles, ellipses, diamonds, lines, and arrows.
+• Handwrite text notes anywhere on the page, in Excalidraw's hand-drawn style.
+• Circle a claim, arrow one paragraph to another, and scribble in the margin — directly on the words.
+• Change stroke color and width, select, move, resize, erase, undo, and redo.
+• Keep reading and clicking the site normally — the canvas is click-through until you grab it.
+• Come back later and your notes are still there, in the same place on the page.
 
-WHY I BUILT IT
-I read a lot of articles to learn, and I wanted to highlight and write notes
-directly on the text — not on a sticky note off to the side. The drawing UIs in the
-extensions I tried felt unfriendly, while I'd been using Excalidraw for mind-mapping
-and ideating and loved its quick, sketchy feel. Excalidraw is open source, so I
-combined the two: its canvas, anchored over any webpage.
+WHO IT'S FOR
+• Students annotating course readings, lecture notes, and articles.
+• Researchers marking up papers and long-form writing as they read.
+• Self-learners working through online books, blog posts, and tutorials.
+• Developers reading API docs who want to trace a flow or leave a note on the page itself.
+
+HOW IT'S DIFFERENT
+• Highlighter extensions only let you highlight existing text. Overlay Notes lets you draw — freehand, shapes, arrows — anywhere on the page, including the margins and whitespace.
+• Excalidraw itself is a great whiteboard, but it's a blank canvas in its own tab with no idea what page you're reading. This puts that same canvas directly on the page.
+• Screenshot-then-annotate tools break the link to the live page — you can't scroll, click through, or come back to the same annotated page later. Overlay Notes keeps the page live and your notes attached to it.
 
 HOW TO USE
 • Toggle the overlay with the toolbar icon or Ctrl+Shift+Y (Cmd+Shift+Y on Mac).
-• The canvas is click-through by default — you use the page normally while your
-  notes stay visible on top. Grab the canvas to draw: click the green pill (or
-  press Alt+Shift+E), and release it the same way to click through to the page
-  again. Picking any drawing tool grabs automatically.
+• The canvas is click-through by default — you use the page normally while your notes stay visible on top. Grab the canvas to draw: click the green pill (or press Alt+Shift+E), and release it the same way to click through to the page again. Picking any drawing tool grabs automatically.
 • Hover any toolbar tool to see a tooltip describing it and its shortcut.
 • Double-click an empty spot on the canvas to add a text label.
 • Notes save automatically and reappear when you revisit the same page.
 • Clear a page's notes anytime from the popup.
-• A built-in how-to guide opens automatically the first time you turn the overlay
-  on, and you can reopen it anytime from the "?" on the toolbar.
+• A built-in how-to guide opens automatically the first time you turn the overlay on, and you can reopen it anytime from the "?" on the toolbar.
+
+WHY I BUILT IT
+I read a lot of articles to learn, and I wanted to highlight and write notes directly on the text — not on a sticky note off to the side. The drawing UIs in the extensions I tried felt unfriendly, while I'd been using Excalidraw for mind-mapping and ideating and loved its quick, sketchy feel. Excalidraw is open source, so I combined the two: its canvas, anchored over any webpage.
 
 PRIVACY
-Everything stays on your device. Notes are stored locally in your browser
-(IndexedDB). Nothing is collected, transmitted, sold, or shared. No account, no
-backend — it works offline.
+Everything stays on your device. Notes are stored locally in your browser (IndexedDB). Nothing is collected, transmitted, sold, or shared. No account, no backend — it works offline.
 
 Built on the open-source Excalidraw (MIT).
 ```
