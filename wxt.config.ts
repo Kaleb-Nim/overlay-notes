@@ -4,9 +4,9 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'Overlay Notes',
+    name: 'Annotate & Study on Any Website | Overlay Notes',
     description:
-      'Sketch freehand Excalidraw-style notes over any webpage — anchored to the content, saved per page, 100% local.',
+      'Draw, annotate & handwrite notes on any webpage while you study. Notes pin to the content, save per page, stay 100% local.',
     // Phase 4 adds the popup: the `entrypoints/popup/` directory entrypoint makes
     // WXT auto-inject `action.default_popup` (popup.html) and MERGE it into this
     // `action: {}`, so keep `action: {}` (the merge target). Because a popup
