@@ -2,7 +2,7 @@
   "name": "overlay-notes",
   "description": "Chrome MV3 extension: transparent Excalidraw-style sketch overlay for any webpage",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",
