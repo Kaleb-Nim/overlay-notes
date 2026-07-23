@@ -4,11 +4,21 @@ Copy/paste source for the Developer Dashboard. Character limits noted inline.
 
 ---
 
-## Item name (listing, ≤75 chars  ·  manifest `name` ≤45 chars)
+## Item name (≤75 chars — listing and manifest `name` share the same 75-char limit)
+
+Source: https://developer.chrome.com/docs/extensions/reference/manifest/name — the
+manifest `name` hard limit is 75 characters. (Only ~the first 35 characters stay
+visible in a Chrome Web Store search-result card before truncation, which is why the
+keywords are front-loaded in the title rather than trailing it.)
 
 ```
-Overlay Notes — Sketch on any page
+Annotate & Study on Any Website | Overlay Notes
 ```
+
+**Note:** the store title is *not editable in the Developer Dashboard*. It is sourced
+from the manifest `name`, so changing it means editing `wxt.config.ts`, bumping
+`version` in `package.json`, running `bun run build` + `bun run zip`, re-uploading the
+zip, and resubmitting for review.
 
 ## Category
 Productivity (or Tools)
@@ -18,10 +28,14 @@ English (United States)
 
 ---
 
-## Summary / short description (≤132 chars)
+## Summary / short description (≤132 chars — currently 122)
+
+Must stay **byte-identical** to the manifest `description` in `wxt.config.ts`. Copy it
+from there rather than retyping — note it uses `&`, not "and". If the count below ever
+stops matching, one of the two drifted.
 
 ```
-Sketch freehand Excalidraw-style notes over any webpage. Anchored to the content, saved per page, 100% local.
+Draw, annotate & handwrite notes on any webpage while you study. Notes pin to the content, save per page, stay 100% local.
 ```
 
 ---
@@ -117,5 +131,13 @@ https://kaleb-nim.github.io/overlay-notes/
 ---
 
 ## Distribution
-- Visibility: **Unlisted**
+
+> **ACTION REQUIRED — switch visibility to Public.**
+> The item is currently not public. A non-public item is excluded from Chrome Web
+> Store search and category browsing *entirely*, so none of the title, summary, or
+> detailed-description optimization in this document has any effect on discoverability
+> until visibility is changed in the Developer Dashboard and the item passes review.
+> This is the blocking issue, not the copy.
+
+- Visibility: **Public**
 - Regions: All
