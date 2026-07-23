@@ -5,9 +5,9 @@ milestone_name: MVP
 current_phase: 0
 status: Awaiting next milestone
 stopped_at: v1.0 milestone closed and archived
-last_updated: "2026-07-23T14:35:00.000Z"
+last_updated: "2026-07-23T14:47:44.273Z"
 last_activity: 2026-07-23
-last_activity_desc: "Quick task 260723-uxx: bumped to v1.2.0 and rewrote the Chrome Web Store listing for search relevance"
+last_activity_desc: "Corrected manifest name casing and packaged v1.2.0 for Chrome Web Store upload"
 progress:
   total_phases: 6
   completed_phases: 6
@@ -88,6 +88,7 @@ None yet.
 | 260717 | Restyle the always-on capture toolbar into an Excalidraw-style island (violet pill, ghost icon buttons) — first-paint UI looked ugly/green | 2026-07-17 | 4e113fa | [20260717-excalidraw-toolbar-restyle](./quick/20260717-excalidraw-toolbar-restyle/) |
 | 260717-wmz | Emphasize double-click-to-add-text in first-launch onboarding as an interactive "Try it now" step (callout card + looping cursor demo, coach-mark on the real canvas, real-gesture success confirmation; first-run only, optional nudge) | 2026-07-17 | cc3c823 | [260717-wmz-emphasize-double-click-to-add-text-in-fi](./quick/260717-wmz-emphasize-double-click-to-add-text-in-fi/) |
 | 260723-uxx | SEO: bump package.json to 1.2.0 so the re-identified build is uploadable, correct the store listing's name/limits/summary/visibility facts, and rewrite the detailed description to lead with search-intent keywords | 2026-07-23 | 3c8025c | [260723-uxx-seo-align-package-json-version-and-store](./quick/260723-uxx-seo-align-package-json-version-and-store/) |
+| 260723-uxx-f1 | Fix lowercase 'study' -> 'Study' in manifest name; build + zip v1.2.0 (follow-up #1 of 260723-uxx) | 2026-07-23 | cc0e8d0 | — |
 
 ## Deferred Items
 
