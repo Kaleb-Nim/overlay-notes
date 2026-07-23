@@ -5,9 +5,9 @@ milestone_name: MVP
 current_phase: 0
 status: Awaiting next milestone
 stopped_at: v1.0 milestone closed and archived
-last_updated: "2026-07-06T13:29:35.153Z"
-last_activity: 2026-07-06
-last_activity_desc: Milestone v1.0 completed and archived
+last_updated: "2026-07-23T14:35:00.000Z"
+last_activity: 2026-07-23
+last_activity_desc: "Quick task 260723-uxx: bumped to v1.2.0 and rewrote the Chrome Web Store listing for search relevance"
 progress:
   total_phases: 6
   completed_phases: 6
@@ -87,6 +87,7 @@ None yet.
 | 260708-i8q | Prepare for Chrome Web Store publish + first-launch onboarding guide (tooltips, double-click to add text) | 2026-07-08 | aec76c6 | [260708-i8q-prepare-for-publish-to-chrome-web-store-](./quick/260708-i8q-prepare-for-publish-to-chrome-web-store-/) |
 | 260717 | Restyle the always-on capture toolbar into an Excalidraw-style island (violet pill, ghost icon buttons) — first-paint UI looked ugly/green | 2026-07-17 | 4e113fa | [20260717-excalidraw-toolbar-restyle](./quick/20260717-excalidraw-toolbar-restyle/) |
 | 260717-wmz | Emphasize double-click-to-add-text in first-launch onboarding as an interactive "Try it now" step (callout card + looping cursor demo, coach-mark on the real canvas, real-gesture success confirmation; first-run only, optional nudge) | 2026-07-17 | cc3c823 | [260717-wmz-emphasize-double-click-to-add-text-in-fi](./quick/260717-wmz-emphasize-double-click-to-add-text-in-fi/) |
+| 260723-uxx | SEO: bump package.json to 1.2.0 so the re-identified build is uploadable, correct the store listing's name/limits/summary/visibility facts, and rewrite the detailed description to lead with search-intent keywords | 2026-07-23 | 3c8025c | [260723-uxx-seo-align-package-json-version-and-store](./quick/260723-uxx-seo-align-package-json-version-and-store/) |
 
 ## Deferred Items
 
