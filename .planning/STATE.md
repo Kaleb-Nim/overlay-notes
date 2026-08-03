@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-07-06 after v1.0 milestone)
 Phase: Milestone v1.0 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-07-08 - Completed quick task 260708-i8q: Chrome Web Store publish prep + first-launch onboarding guide
+Last activity: 2026-08-03 - Completed quick task 260803-f98: merged v1.2.0 into main (main + origin/main now at 093d9ee)
 
 ## Performance Metrics
 
@@ -90,6 +90,7 @@ None yet.
 | 260723-uxx | SEO: bump package.json to 1.2.0 so the re-identified build is uploadable, correct the store listing's name/limits/summary/visibility facts, and rewrite the detailed description to lead with search-intent keywords | 2026-07-23 | 3c8025c | [260723-uxx-seo-align-package-json-version-and-store](./quick/260723-uxx-seo-align-package-json-version-and-store/) |
 | 260723-uxx-f1 | Fix lowercase 'study' -> 'Study' in manifest name; build + zip v1.2.0 (follow-up #1 of 260723-uxx) | 2026-07-23 | cc0e8d0 | — |
 | 260723-uxx-f2 | Landing-page SEO handoff brief for rebuilding docs/index.html (SEO Lever 4) | 2026-07-23 | 38dd26b | — |
+| 260803-f98 | Fast-forward main to the v1.2.0 release tip (093d9ee) and push to origin — main was 108 commits behind | 2026-08-03 | 093d9ee | [260803-f98-merge-v1-2-0-branch-into-main](./quick/260803-f98-merge-v1-2-0-branch-into-main/) |
 
 ## Deferred Items
 
